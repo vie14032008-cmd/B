@@ -1,0 +1,22 @@
+{% extends "outcomes/base.html" %}
+{% block title %}Đăng nhập • QT06 CLO{% endblock %}
+{% block content %}
+<div class="card" style="max-width:460px; margin:40px auto;">
+  <h2>Đăng nhập Giảng viên</h2>
+  <p class="muted">Mỗi tài khoản chỉ xem, sửa và xuất hồ sơ của các lớp được phân công.</p>
+  <form method="post">
+    {% csrf_token %}
+    <label for="username">Tên đăng nhập</label>
+    <input id="username" name="username" required autofocus>
+    <label for="password">Mật khẩu</label>
+    <input id="password" type="password" name="password" required>
+    <button type="submit" class="btn btn-primary" style="margin-top:14px; width:100%;">Đăng nhập</button>
+  </form>
+  <hr style="margin:18px 0; border:none; border-top:1px solid var(--border);">
+  <div class="muted" style="font-size:12.5px;">
+    <strong>Tài khoản thử nghiệm:</strong><br>
+    • <code>gv_cmp6086</code> / <code>demo1234</code> (Lớp CMP6086 – 26DKHA1)<br>
+    • <code>gv_cmp1048</code> / <code>demo1234</code> (Lớp CMP1048 – 23DKHA1)
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends "outcomes/base.html" %}
+{% block title %}Chọn lớp & Nạp điểm • QT06 CLO{% endblock %}
+{% block content %}
+<div class="grid-2">
+  <div class="card">
+    <h2>1. Chọn lớp và nạp bảng điểm</h2>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="upload">
+      <label for="section_id">Lớp học phần</label>
+      <select id="section_id" name="section_id" required>
+        {% for sec in sections %}
+          <option value="{{ sec.id }}">{{ sec }} ({{ sec.lecturer_name }} • {{ sec.academic_year }} • HK{{ sec.semester }})</option>
+        {% endfor %}
+      </select>
+
+      <label for="gradebook_file">Tệp điểm Excel (.xlsx)</label>
+      <input id="gradebook_file" type="file" name="gradebook_file" accept=".xlsx" required>
+      <p class="muted">Hỗ trợ tệp <code>CMP6086_Tinh diem CLO...xlsx</code> (Bang1_QT + Bang2_CK) hoặc tệp <code>BM05a,b...xlsx</code>.</p>
+
+      <button type="submit" class="btn btn-primary" style="margin-top:8px;">Nạp tệp &amp; Tính CLO</button>
+    </form>
+
+    <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);">
+    <details>
+      <summary style="cursor:pointer; font-weight:600;">+ Tạo lớp học phần mới</summary>
+      <form method="post" style="margin-top:10px;">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create_section">
+        <label>Cấu hình học phần</label>
+        <select name="course_config_id">
+          {% for c in configs %}
+            <option value="{{ c.id }}">{{ c }}</option>
+          {% endfor %}
+        </select>
+        <div class="grid-2">
+          <div><label>Mã lớp</label><input name="class_code" value="26DKHA1" required></div>
+          <div><label>Nhóm</label><input name="group_code" value="01" required></div>
+          <div><label>Năm học</label><input name="academic_year" value="2026 – 2027" required></div>
+          <div><label>Học kỳ</label><input name="semester" value="1A" required></div>
+          <div><label>Khóa</label><input name="cohort" value="2026" required></div>
+          <div><label>Giảng viên</label><input name="lecturer_name" value="Bùi Danh Hường" required></div>
+        </div>
+        <label>Đơn vị</label><input name="department" value="Khoa CNTT" required>
+        <button type="submit" class="btn btn-outline" style="margin-top:12px;">Lưu lớp mới</button>
+      </form>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>2. Cấu hình quy tắc hai học phần</h2>
+    {% for c in configs %}
+      <div style="margin-bottom:16px;">
+        <p style="margin-bottom:4px;"><strong>{{ c.code }} – {{ c.name }}</strong> (Phiên bản {{ c.version }})</p>
+        <p class="muted" style="margin-top:0;">
+          Làm tròn: <code>{% if c.code == 'CMP6086' %}MROUND 0,5{% else %}1 chữ số / MROUND 0,5{% endif %}</code> •
+          Ngưỡng cá nhân: <code>60%</code> • Ngưỡng đạt lớp: <code>70%</code>
+        </p>
+        <table>
+          <thead>
+            <tr><th>CLO</th><th class="num">Tỉ trọng</th><th class="num">Điểm tối đa</th><th>Thành phần nguồn</th></tr>
+          </thead>
+          <tbody>
+            {% if c.code == 'CMP1048' %}
+              <tr><td>CLO1</td><td class="num">15%</td><td class="num">1.5</td><td>CW (15%)</td></tr>
+              <tr><td>CLO2</td><td class="num">50%</td><td class="num">5.0</td><td>EXAM (20%) + PRE_TC1 (20%) + PRE_TC3 (10%)</td></tr>
+              <tr><td>CLO3</td><td class="num">15%</td><td class="num">1.5</td><td>PRE_TC2 (5%) + PRE_TC4 (10%)</td></tr>
+              <tr><td>CLO4</td><td class="num">5%</td><td class="num">0.5</td><td>PRE_TC1 (5%) • <em>AT (15%) tính riêng ngoài CLO</em></td></tr>
+            {% else %}
+              <tr><td>CLO1</td><td class="num">10%</td><td class="num">1.0</td><td>CW1 (10%)</td></tr>
+              <tr><td>CLO2</td><td class="num">40%</td><td class="num">4.0</td><td>CW2 (10%) + PRE_TC1 (15%) + PRE_TC2 (15%)</td></tr>
+              <tr><td>CLO3</td><td class="num">30%</td><td class="num">3.0</td><td>EXAM (10%) + PRE_TC3 (10%) + PRE_TC4 (10%)</td></tr>
+              <tr><td>CLO4</td><td class="num">20%</td><td class="num">2.0</td><td>AT (20%)</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h3>Lịch sử các lần nhập &amp; tính CLO</h3>
+  {% if batches %}
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Lớp</th><th>Tệp nguồn</th><th>Số SV</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in batches %}
+          <tr>
+            <td>{{ b.id }}</td>
+            <td>{{ b.class_section }}</td>
+            <td>{{ b.source_filename }}</td>
+            <td class="num">{{ b.students.count }}</td>
+            <td>
+              {% if b.status == 'finalized' %}
+                <span class="badge badge-ok">{{ b.get_status_display }}</span>
+              {% elif b.status == 'reconciling' or b.errors_json %}
+                <span class="badge badge-warn">{{ b.get_status_display }}</span>
+              {% else %}
+                <span class="badge badge-ok">{{ b.get_status_display }}</span>
+              {% endif %}
+            </td>
+            <td>{{ b.created_at|date:"d/m/Y H:i" }}</td>
+            <td><a class="btn btn-outline" href="{% url 'batch_detail' b.id %}">Mở hồ sơ</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Chưa có lần nhập nào. Hãy chọn lớp và tải tệp Excel ở trên.</p>
+  {% endif %}
+</div>
+{% endblock %}

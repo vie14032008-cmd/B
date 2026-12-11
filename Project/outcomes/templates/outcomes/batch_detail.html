@@ -1,0 +1,181 @@
+{% extends "outcomes/base.html" %}
+{% block title %}Hồ sơ #{{ batch.id }} • {{ batch.class_section.course_config.code }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h2 style="margin-bottom:4px;">{{ batch.class_section }}</h2>
+      <div class="muted">
+        Tệp nguồn: <code>{{ batch.source_filename }}</code> •
+        GV: {{ batch.class_section.lecturer_name }} •
+        Trạng thái: <strong>{{ batch.get_status_display }}</strong>
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a class="btn btn-primary" href="{% url 'download_export' batch.id 'zip' %}">Tải trọn bộ 4 tệp (.zip)</a>
+      <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm02b' %}">BM02b</a>
+      <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm04' %}">BM04</a>
+      <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm05ab' %}">BM05a,b</a>
+      <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm06' %}">BM06</a>
+      {% if batch.status != 'finalized' %}
+        <form method="post" action="{% url 'finalize_batch' batch.id %}" style="display:inline;">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-success">Chốt hồ sơ</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if batch.errors_json %}
+    <div class="msg msg-error" style="margin-top:12px;">
+      <strong>Lỗi dữ liệu đầu vào ({{ batch.errors_json|length }}):</strong>
+      <ul style="margin:6px 0 0 18px;">
+        {% for err in batch.errors_json %}<li>{{ err }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if batch.warnings_json %}
+    <div class="msg msg-warning" style="margin-top:12px;">
+      <strong>Cảnh báo ({{ batch.warnings_json|length }}):</strong>
+      <ul style="margin:6px 0 0 18px;">
+        {% for w in batch.warnings_json %}<li>{{ w }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>Bảng tổng hợp đạt chuẩn đầu ra học phần (CLO)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>CLO</th>
+        <th class="num">Điểm tối đa</th>
+        <th class="num">Ngưỡng đạt (60%)</th>
+        <th class="num">Số SV đạt</th>
+        <th class="num">Mẫu số</th>
+        <th class="num">Tỉ lệ đạt</th>
+        <th>Kết luận (≥70%)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for clo_key, info in batch.summary_json.clos.items %}
+        <tr>
+          <td><strong>{{ clo_key }}</strong></td>
+          <td class="num">{{ info.max_point }}</td>
+          <td class="num">{{ info.threshold_point }}</td>
+          <td class="num">{{ info.passed }}</td>
+          <td class="num">{{ info.sample_size }}</td>
+          <td class="num">{{ info.rate_pct }}%</td>
+          <td>
+            {% if info.conclusion == 'Đạt' %}
+              <span class="badge badge-ok">Đạt</span>
+            {% else %}
+              <span class="badge badge-err">Không đạt</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <h3 style="margin:0;">Chi tiết điểm sinh viên &amp; Đối soát ({{ students|length }} dòng)</h3>
+    <div>
+      <a class="btn btn-outline" href="?filter=all">Tất cả</a>
+      <a class="btn btn-outline" href="?filter=discrepancy">Chỉ dòng chênh lệch ({{ open_discrepancies }} chưa chốt)</a>
+    </div>
+  </div>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>STT</th><th>MSSV</th><th>Họ và tên</th>
+          {% if course_code == 'CMP1048' %}
+            <th class="num">AT</th><th class="num">CW</th><th class="num">EXAM</th>
+          {% else %}
+            <th class="num">AT</th><th class="num">CW1</th><th class="num">CW2</th><th class="num">EXAM</th>
+          {% endif %}
+          <th class="num">TC1</th><th class="num">TC2</th><th class="num">TC3</th><th class="num">TC4</th>
+          <th class="num">QT (App/XL)</th><th class="num">CK (App/XL)</th><th class="num">HP (App/XL)</th>
+          <th class="num">CLO1</th><th class="num">CLO2</th><th class="num">CLO3</th><th class="num">CLO4</th>
+          <th>Đối soát &amp; Truy vết</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in students %}
+          {% with s=row.obj %}
+          <tr {% if s.has_discrepancy %}style="background:#fffbeb;"{% endif %}>
+            <td>{{ s.row_no }}</td>
+            <td><code>{{ s.student_id }}</code></td>
+            <td>{{ s.full_name }}</td>
+            {% if course_code == 'CMP1048' %}
+              <td class="num">{{ s.raw_scores.AT|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CW|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.EXAM|default_if_none:"—" }}</td>
+            {% else %}
+              <td class="num">{{ s.raw_scores.AT|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CW1|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CW2|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.EXAM|default_if_none:"—" }}</td>
+            {% endif %}
+            <td class="num">{{ s.raw_scores.PRE_TC1|default_if_none:"—" }}</td>
+            <td class="num">{{ s.raw_scores.PRE_TC2|default_if_none:"—" }}</td>
+            <td class="num">{{ s.raw_scores.PRE_TC3|default_if_none:"—" }}</td>
+            <td class="num">{{ s.raw_scores.PRE_TC4|default_if_none:"—" }}</td>
+            <td class="num">{{ row.eff_qt }}{% if s.excel_qt is not None %} / <span class="muted">{{ s.excel_qt }}</span>{% endif %}</td>
+            <td class="num">{{ row.eff_ck }}{% if s.excel_ck is not None %} / <span class="muted">{{ s.excel_ck }}</span>{% endif %}</td>
+            <td class="num"><strong>{{ row.eff_hp }}</strong>{% if s.excel_total is not None %} / <span class="muted">{{ s.excel_total }}</span>{% endif %}</td>
+            <td class="num">{{ s.clo_scores.CLO1|floatformat:2 }}</td>
+            <td class="num">{{ s.clo_scores.CLO2|floatformat:2 }}</td>
+            <td class="num">{{ s.clo_scores.CLO3|floatformat:2 }}</td>
+            <td class="num">{{ s.clo_scores.CLO4|floatformat:2 }}</td>
+            <td>
+              <details>
+                <summary style="cursor:pointer; font-size:12px;">
+                  {% if s.has_discrepancy %}
+                    <span class="badge badge-warn">Lệch: {{ s.discrepancy_fields|join:", " }}</span>
+                  {% else %}
+                    <span class="badge badge-ok">Khớp</span>
+                  {% endif %}
+                </summary>
+                <div class="muted" style="margin-top:6px; font-size:12px;">
+                  <strong>Ô nguồn:</strong>
+                  {% for k, ref in s.source_cells.items %}
+                    <code>{{ k }}={{ ref }}</code>{% if not forloop.last %}, {% endif %}
+                  {% endfor %}
+                </div>
+                {% if s.has_discrepancy %}
+                  {% for d in s.decisions.all %}
+                    <div class="msg msg-success" style="padding:4px 6px; font-size:12px; margin-top:4px;">
+                      <strong>{{ d.field_name }} đã chốt:</strong> {{ d.chosen_value }} ({{ d.get_chosen_source_display }}) — <em>{{ d.reason }}</em>
+                    </div>
+                  {% endfor %}
+                  {% for fname in s.discrepancy_fields %}
+                    <form method="post" action="{% url 'save_decision' batch.id s.id %}" style="margin-top:6px; border-top:1px dashed var(--border); padding-top:6px;">
+                      {% csrf_token %}
+                      <input type="hidden" name="field_name" value="{{ fname }}">
+                      <div style="font-size:12px;"><strong>Xử lý lệch {{ fname }}:</strong></div>
+                      <select name="chosen_source" style="margin:4px 0;">
+                        <option value="calc">Dùng điểm App</option>
+                        <option value="excel">Giữ điểm Excel</option>
+                        <option value="custom">Nhập giá trị khác</option>
+                      </select>
+                      <input name="custom_value" placeholder="Giá trị khác (nếu chọn)" style="margin-bottom:4px;">
+                      <input name="reason" placeholder="Lý do bắt buộc..." required style="margin-bottom:4px;">
+                      <button type="submit" class="btn btn-primary" style="padding:4px 8px; font-size:12px;">Lưu quyết định</button>
+                    </form>
+                  {% endfor %}
+                {% endif %}
+              </details>
+            </td>
+          </tr>
+          {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
