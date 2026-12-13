@@ -1,0 +1,167 @@
+# QT06 CLO Automation — Independent Verification Evidence Report
+
+**Verifier:** Independent QA `verifier` (read-only on source code)  
+**Workspace:** `D:\1.Cong_Viec\thi\Gotalent\B`  
+**Verification Scope:** All 6 end-to-end checks (Microservices Pytest, Live API Gateway E2E + Golden Output Spot-Check, Django Core Tests, Wix Design System Web Build, Flutter Mobile Analyze & Tests, D-Drive & Repo Hygiene).  
+**Overall Result:** **PASS (6 / 6 Checks Passed)**
+
+---
+
+## Executive Summary & Defect Resolution Trail
+
+During initial execution of **Check 2** against the live API Gateway on port `18000`, the independent verifier caught **3 defects** in `services/export-service/excel_exporter.py` (`export_bm05ab`) that had not been caught by the existing test suite:
+1. `_unmerge_rows(ws_a, 24, 58)` stopped at row 58, leaving template merged ranges (`A60:C60`, `O60:P60`, `A61:M61`, `O61:P61`) intact. When `COS120` (`n=51`) inserted 21 rows at row 59, student rows 60–61 became `MergedCell`s (`MSSV=None`, producing `49/51` MSSVs and `=COUNTA(B29:B79)` = `49`).
+2. `_unmerge_rows(ws_b, 11, 48)` stopped at row 48, leaving template merged ranges in rows `51..120` intact. On `COS120` (`n=51`), 9 even rows (`52, 54, 56, 58, 60, 62, 64, 66, 68`) lost `MSSV` and `Tổng` formulas (`42/51` MSSVs).
+3. Header clearing in `BM05a` (`range(5, 18)`) left template sample student `[1, 2011068944, 'Nguyễn Quốc', 'Anh']` in `BM05a!A28:D28`, and `ws.cell(r, c, None)` was a no-op in `openpyxl`.
+
+All 3 defects were reported to `@microservices` (board message `#15`), fixed in `services/export-service/excel_exporter.py`, reinforced with regression assertions in `tests/test_e2e_all_courses.py` (`#16`), and **both Check 1 and Check 2 were re-run after the final edit** and passed 100%.
+
+---
+
+## Check 1: Microservices Pytest Suite
+
+**Command:**
+```powershell
+$env:PYTHONPYCACHEPREFIX="D:\antigravity\.cache\pycache"
+D:\1.Cong_Viec\thi\Gotalent\B\.venv\Scripts\pytest.exe -v D:\1.Cong_Viec\thi\Gotalent\B\tests
+```
+**Result (re-run post-fix):** `7 passed, 1 warning in 7.79s` (exit code `0`)
+
+| Test Case | Status | Verified Coverage |
+|---|---|---|
+| `test_health_and_courses` | PASSED | `/health` (`service_mode=embedded`, `X-Process-Time-Ms`), `/api/v1/courses` presets (`CMP6086`, `CMP1048`, `COS120`, `COS120_CHECKLIST`, `COS321`) |
+| `test_cmp6086_xlsx_and_zip_match_golden` | PASSED | `Input_CMP6086.zip` & raw `.xlsx` (`10` SV), dual-rounding (`8.8` vs `9.0`), golden CLO match (`9/10`, `10/10`, `9/10`, `10/10`) |
+| `test_cos120_51_students_and_anomalies` | PASSED | `51` SV, `5` absent, `FORMULA_ANOMALY`, `MISSING_SUBQUESTION_COLUMNS`, `COS120_CHECKLIST` preset, `BM05a`/`BM05b` `51/51` MSSV & blank `BM05a!B28` |
+| `test_cos321_25_students_formula_swap_and_reconcile` | PASSED | `25` SV, 3 CLOs, `4` absent (`'V'`), `Mẫu_bảng_điểm!L10` critical formula swap, `2` discrepancies (`2380602307` `7.0` vs `6.5`), mandatory reconciliation reason, 5 Excel + 2 DOCX + ZIP exports |
+| `test_cmp1048_29_students_and_exports` | PASSED | `29` SV, `0` discrepancies, 4-CLO `BM06` export |
+| `test_rbac_etag_mobile_dto_and_agent_tools` | PASSED | Per-lecturer RBAC (`403` cross-course), `admin` access, `ETag` `304`, `?view=mobile` `<` `?view=full`, `?filter=discrepancy`, all 5 AI agent tools |
+| `test_100_student_clo_engine_performance` | PASSED | 100-student CLO engine calculation `< 100ms` |
+
+---
+
+## Check 2: Live API Gateway E2E + Golden Output Spot-Check
+
+**Runtime:** `uvicorn main:app --host 127.0.0.1 --port 18000` (`SERVICE_MODE=embedded`, temporary SQLite DB in conversation scratch dir, terminated cleanly after verification; port `18000` confirmed closed).
+
+### 2.1 Health, Auth & Demo Ingestion + Mobile DTO / ETag 304 Metrics
+
+- `GET /health` → `200 OK`, `X-Process-Time-Ms: 1.92`, `{"status": "ok", "service": "api-gateway", "service_mode": "embedded"}`
+- `POST /api/v1/auth/login`:
+  - `gv_cmp6086` / `demo1234` → `200 OK`, `role: lecturer`, `X-Process-Time-Ms: 1.47`
+  - `admin` / `admin1234` → `200 OK`, `role: admin`, `X-Process-Time-Ms: 1.0`
+- `POST /api/v1/batches/demo/CMP6086` (`gv_cmp6086`) → `200 OK`, `batch_id=1`, `students=10`, `X-Process-Time-Ms: 693.17`
+
+| Course | Batch ID | Status | Students | Discrepancies | POST Demo (ms) | `?view=full` Raw / GZip (ms) | `?view=mobile` Raw / GZip (ms) | Raw Payload Reduction | ETag `304` Full / Mobile (ms) |
+|---|---:|---|---:|---:|---:|---|---|---:|---|
+| `CMP6086` | 2 | `calculated` | 10 | 0 | 171.70 | 14,411 B / 3,258 B (5.90 ms) | 6,217 B / 1,359 B (5.56 ms) | **56.9%** | `304` (6.31 ms) / `304` (6.51 ms) |
+| `COS120` | 3 | `calculated` | 51 | 0 | 1106.78 | 56,446 B / 8,584 B (9.43 ms) | 25,268 B / 4,096 B (12.50 ms) | **55.2%** | `304` (13.58 ms) / `304` (8.97 ms) |
+| `COS321` | 4 | `reconciling` | 25 | 2 | 555.06 | 32,025 B / 5,328 B (7.24 ms) | 12,930 B / 2,369 B (6.89 ms) | **59.6%** | `304` (16.65 ms) / `304` (10.90 ms) |
+| `CMP1048` | 5 | `calculated` | 29 | 0 | 61.43 | 27,593 B / 3,412 B (8.66 ms) | 15,179 B / 2,010 B (8.78 ms) | **45.0%** | `304` (14.07 ms) / `304` (9.59 ms) |
+
+### 2.2 Exported ZIP Verification (`D:\1.Cong_Viec\thi\Gotalent\B\outputs_verified\`)
+
+All 3 ZIP archives were downloaded via `GET /api/v1/batches/{id}/export/zip` and inspected with `openpyxl` (`data_only=False`) and `python-docx`:
+
+| Archive | Size (bytes) | Export Time (ms) | Files | `_external_links` | `M1-MasterPlan_courses` | Exact Student Row Counts | DOCX Integrity |
+|---|---:|---:|---:|---:|---:|---|---|
+| `CMP6086_verified.zip` | 140,587 | 14524.35 | 7 (5 `.xlsx`, 2 `.docx`) | **0** across all 5 `.xlsx` | **0** occurrences | `Tinh_diem_CLO` (`Bang1=10/10`, `TongHop=10/10`), `BM05a=10/10`, `BM05b=10/10`, `BM06` (`CLO1..CLO4`: `10/10` each), `BM05a!B28` blank | `Rubric` (9p, 1t), `So_theo_doi_KTDG` (10p, 3t) |
+| `COS120_verified.zip` | 165,602 | 11477.81 | 7 (5 `.xlsx`, 2 `.docx`) | **0** across all 5 `.xlsx` | **0** occurrences | `Tinh_diem_CLO` (`Bang1=51/51`, `TongHop=51/51`), `BM05a=51/51`, `BM05b=51/51`, `BM06` (`CLO1..CLO4`: `51/51` each), `BM05a!B28` blank | `Rubric` (9p, 1t), `So_theo_doi_KTDG` (10p, 3t) |
+| `COS321_verified.zip` | 143,445 | 28956.08 | 7 (5 `.xlsx`, 2 `.docx`) | **0** across all 5 `.xlsx` | **0** occurrences | `Tinh_diem_CLO` (`Bang1=25/25`, `TongHop=25/25`), `BM05a=25/25`, `BM05b=25/25`, `BM06` (`CLO1..CLO3`: `25/25` each), `BM05a!B28` blank | `Rubric` (8p, 1t), `So_theo_doi_KTDG` (10p, 3t) |
+
+### 2.3 Golden Spot-Check (`CMP6086`)
+
+Compared generated `CMP6086_Tinh_diem_CLO_26DKHA1.xlsx!TongHop_CLO` and API `/api/v1/batches/2` summary against `D:\1.Cong_Viec\thi\Gotalent\data_GV\CMP6086_BM_QT06_TinhCLO\CMP6086_BM_QT06_TinhCLO\CMP6086_Tinh diem CLO (Bang 1, Bang 2, Tong hop).xlsx` (`TongHop_CLO` row 18):
+
+| CLO | Max Point | Threshold (60%) | Golden Pass Count | API Summary Pass Count | Generated `TongHop_CLO` Formula & Pass Count | Match |
+|---|---:|---:|---:|---:|---|---|
+| `CLO1` | 1.0 | 0.60 | **9 / 10** (90%) | **9 / 10** | `=COUNTIF(E5:E14,">="&E17)` → **9 / 10** | Exact |
+| `CLO2` | 4.0 | 2.40 | **10 / 10** (100%) | **10 / 10** | `=COUNTIF(F5:F14,">="&F17)` → **10 / 10** | Exact |
+| `CLO3` | 3.0 | 1.80 | **9 / 10** (90%) | **9 / 10** | `=COUNTIF(G5:G14,">="&G17)` → **9 / 10** | Exact |
+| `CLO4` | 2.0 | 1.20 | **10 / 10** (100%) | **10 / 10** | `=COUNTIF(H5:H14,">="&H17)` → **10 / 10** | Exact |
+
+### 2.4 AI Agent Formula Anomaly Query (`COS321`)
+
+- `POST /api/v1/agent/ask` (`batch_id=4`, question: `"Kiểm tra lỗi công thức anomaly trong batch COS321"`)
+- Response: `200 OK`, `X-Process-Time-Ms: 30.71`, `tool_traces: ['audit_formula_anomalies']`
+- Answer excerpt: `[CRITICAL] Mẫu_bảng_điểm!L10: Phát hiện lỗi tráo trọng số công thức tại Mẫu_bảng_điểm!L10 (ảnh hưởng 21 dòng L10:L33): Tiêu đề I8 (Buổi 4)=10% và J8 (Buổi 5)=15%, nhưng công thức lại nhân I*0.15 + J*0.10.`
+
+---
+
+## Check 3: Django Upgraded App Tests
+
+**Command:**
+```powershell
+$env:PYTHONPYCACHEPREFIX="D:\antigravity\.cache\pycache"
+D:\1.Cong_Viec\thi\Gotalent\B\.venv\Scripts\python.exe D:\1.Cong_Viec\thi\Gotalent\B\Project\manage.py test outcomes -v 2
+```
+**Result:** `Ran 7 tests in 78.986s — OK` (`System check identified no issues (0 silenced)`):
+- `test_e2e_cmp1048_golden_and_real` ... ok
+- `test_e2e_cmp6086_golden_real_and_raw` ... ok
+- `test_e2e_cos120_zip` ... ok
+- `test_e2e_cos321_zip` ... ok
+- `test_fr01_wrong_course_file_rejected` ... ok
+- `test_fr03_calculators_all_courses` ... ok
+- `test_nfr01_permissions_and_nfr02_reimport_and_reconciliation` ... ok
+
+---
+
+## Check 4: Wix Design System Web Build
+
+**Directory:** `D:\1.Cong_Viec\thi\Gotalent\B\frontend-web`  
+**CSS Import Check:** `Select-String -Path ... -Pattern "styles\.global\.css"` matched exactly 1 line:
+- `src\main.tsx:3:import "@wix/design-system/styles.global.css";`
+
+**TypeScript & Production Build (`npx tsc --noEmit` + `npm run build`):**
+- `tsc --noEmit` → exit code `0` (0 errors)
+- `vite build` (`vite v5.4.21`) → exit code `0`, `7173 modules transformed`, built in `14.39s`
+- Bundle sizes:
+  - `dist/index.html`: `0.47 kB` (`gzip: 0.35 kB`)
+  - `dist/assets/index-DaZiXugE.css`: `1,235.74 kB` (`gzip: 129.07 kB`)
+  - `dist/assets/index-B0xH0vex.js`: `774.65 kB` (`gzip: 252.42 kB`)
+
+---
+
+## Check 5: Flutter Mobile App Verification
+
+**Directory:** `D:\1.Cong_Viec\thi\Gotalent\B\mobile-flutter` (`$env:PUB_CACHE="D:\antigravity\.cache\pub"`)
+- `flutter analyze --no-pub --suppress-analytics --no-version-check` → `No issues found! (ran in 22.2s)`
+- `flutter test --no-pub --suppress-analytics --no-version-check` → `00:06 +8: All tests passed!`:
+  1. `CMP6086 (10 SV), COS120 (51 SV), COS321 (25 SV), CMP1048 (29 SV) match exact counts and anomalies`
+  2. `Mandatory reconciliation reason validation blocks empty/short reasons and accepts valid input`
+  3. `ApiGatewayService handles ETag 304 Not Modified & X-Process-Time-Ms header`
+  4. `1) 375x667 (iPhone SE Compact): NavigationBar + ListView.builder + zero overflows`
+  5. `2) 360x800 (Android Compact): NavigationBar + Reconciliation validation + zero overflows`
+  6. `3) 440x956 (iPhone 16 Pro Max Compact): NavigationBar + Live HUD sheet + zero overflows`
+  7. `4) 720x880 (Galaxy Z Fold Unfolded Medium): NavigationRail + DataTable + zero overflows`
+  8. `5) 1200x900 (iPad/Desktop Expanded): Extended NavigationRail + maxWidth 1200 + Master-Detail + zero overflows`
+
+---
+
+## Check 6: D-Drive & Repo Hygiene Check
+
+- `git -C D:\1.Cong_Viec\thi\Gotalent\B status --short --ignored`:
+  - Properly ignored (`!!`): `.venv/`, `frontend-web/node_modules/`, `frontend-web/dist/`, `mobile-flutter/build/`, `mobile-flutter/.dart_tool/`, `.pytest_cache/`, `outputs_verified/`
+  - `.gitignore` rules verified for `__pycache__/`, `*.pyc`, `services/data/*.db`, `outputs_verified/`, `.venv/`, `node_modules/`, `frontend-web/dist/`, `mobile-flutter/build/`, `mobile-flutter/.dart_tool/`
+  - No `*.db` files created inside `services/data/` during verification
+- `C:\Users\anhdu\.gemini\antigravity\scratch`: checked `LastWriteTime >= 2026-12-01` → **0 files** modified or created (unpolluted).
+
+---
+
+## Post-Audit Hardening & Final Pre-Push Verification (2026-12-13)
+
+Following a full adversarial cross-stack audit before pushing to `origin/main`, 4 additional real-world defects were identified and fixed:
+1. **`services/export-service/excel_exporter.py` (`BM04` & `BM05a,b`)**:
+   - `export_bm04`: Updated Table 1 & Table 2 dynamic row resizing (`_ensure_capacity(ws, 15, len(criteria), 4)` and `_ensure_capacity(ws, table2_start, len(t2_rows), 4)`), `CLO4` header handling, and dynamic Table 2 `=SUM(D...)` range (`=SUM(D33:D40)` for CMP6086, `=SUM(D32:D45)` for COS120, `=SUM(D32:D38)` for COS321).
+   - `export_bm05ab`: Cleared stray template formula `BM05a!N20` (`=J26`) and dynamically rewrote all shifted formulas below the `BM05b` student rows (`sum_tot_r`, 20 `COUNTIFS`/`IFERROR` histogram bins, and `hist_tot_r`) so zero stale references (`E18:E48`, `A48`, `E72:E111`, `E51:E68`) remain for any class size (`10`, `25`, `29`, `51`).
+2. **`Project/outcomes/services/excel_exporter.py` (Django Core)**:
+   - Replaced all 16 silent `ws.cell(r, c, None)` no-ops with `.value = None`, cleared `BM05a!N20` and `BM05a!A28:D28` stale sample student (`2011068944`), prevented `CLO4` description from overwriting `BM05b!R14`, updated `BM04` Table 2 `SUM`, and added shifted `BM05b` summary/histogram formula rewrites. Restored `Project/db.sqlite3` to clean HEAD.
+3. **`mobile-flutter` Live Wire Compatibility**:
+   - `ApiGatewayService.askAgent`: Safely parses numeric `batch_id` (`int.tryParse`) and omits non-numeric offline IDs while forwarding `course_code`.
+   - `BatchDetail.fromJson`: Maps Gateway `decisions[]` back onto `StudentCloRow` (`reconciledSource`, `reconciledReason`, `reconciledValue`).
+   - `BatchRepository`: Auto-authenticates (`_ensureAuthenticated`) when switching to Live Gateway mode with smooth offline fallback.
+4. **Final Re-Verification Results (All Passed Post-Fix)**:
+   - **Microservices Pytest (`tests/test_e2e_all_courses.py`)**: `7 passed, 1 warning in 10.84s` (including strict `BM04` & `BM05b` formula assertions across `CMP6086`, `COS120`, `COS321`).
+   - **Regenerated Verified ZIPs (`outputs_verified/`)**: `CMP6086_verified.zip` (`140,519 B`), `COS120_verified.zip` (`165,604 B`), `COS321_verified.zip` (`143,293 B`) — 0 `_external_links`, 0 stale template formulas, 0 bad cells across all 15 `.xlsx` + 6 `.docx`.
+   - **Django Core (`manage.py test outcomes -v 2`)**: `Ran 7 tests in 46.157s — OK`.
+   - **Web WDS (`tsc && vite build`)**: `0` errors (`vite v5.4.21`, `7173 modules transformed` in `48.50s`).
+   - **Flutter Mobile (`flutter analyze` + `flutter test`)**: `No issues found! (ran in 73.0s)` + `9/9 tests passed` (`00:08 +9`).

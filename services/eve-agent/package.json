@@ -1,0 +1,16 @@
+{
+  "name": "qt06-eve-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Filesystem-first Vercel Eve Agent definition for QT06 CLO Auditing (zero hardcoded secrets)",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
+  }
+}

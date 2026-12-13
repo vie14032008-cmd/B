@@ -1,0 +1,205 @@
+export type CourseCode = "CMP6086" | "CMP1048" | "COS120" | "COS321";
+
+export type GradeLetter =
+  | "A"
+  | "B+"
+  | "B"
+  | "C+"
+  | "C"
+  | "D+"
+  | "D"
+  | "F+"
+  | "F";
+
+export interface AuthUser {
+  username: string;
+  full_name: string;
+  role: "lecturer" | "admin" | string;
+  allowed_courses: string[];
+}
+
+export interface AuthSession {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export interface AssessmentCriterion {
+  key: string;
+  label: string;
+  component: "QT" | "CK";
+  weight_hp: number;
+  weight_in_component: number;
+  max_raw: number;
+  scoring_mode: "weighted_10" | "additive";
+  clo_splits: Record<string, number>;
+}
+
+export interface CloDefinition {
+  code: string;
+  weight: number;
+  max_point: number;
+  description: string;
+  plo?: string;
+  pi?: string;
+}
+
+export interface PloMapping {
+  plo: string;
+  pi: string;
+  description: string;
+  evidence: string;
+  tool: string;
+  standard: string;
+}
+
+export interface CoursePreset {
+  code: CourseCode | string;
+  name: string;
+  english_name?: string;
+  credits?: string;
+  total_hours?: string;
+  version: string;
+  qt_weight: number;
+  ck_weight: number;
+  has_ck: boolean;
+  rounding_mode: "mround_0.5" | "round_0.1" | string;
+  individual_threshold: number;
+  class_threshold: number;
+  criteria: AssessmentCriterion[];
+  clos: CloDefinition[];
+  plo_mappings: PloMapping[];
+  notes: string[];
+}
+
+export interface FormulaAnomaly {
+  code: string;
+  severity: "critical" | "warning" | "info";
+  sheet: string;
+  cell: string;
+  message: string;
+  formula?: string | null;
+  expected_formula?: string | null;
+  details?: Record<string, unknown>;
+}
+
+export interface ReconcileDecisionDTO {
+  id: number;
+  batch_id: number;
+  student_id: string;
+  field_name: "QT" | "CK" | "HP" | string;
+  chosen_source: "app" | "excel" | "custom" | string;
+  chosen_value: number;
+  reason: string;
+  decided_by: string;
+  decided_at: string;
+}
+
+export interface CalculatedStudentDTO {
+  row_no: number;
+  student_id: string;
+  last_name: string;
+  first_name: string;
+  full_name: string;
+  class_name?: string;
+  raw_scores: Record<string, number | null>;
+  source_cells: Record<string, string>;
+  absent_fields: string[];
+  is_absent: boolean;
+  excel_qt: number | null;
+  excel_ck: number | null;
+  excel_total: number | null;
+  calc_qt_raw: number | null;
+  calc_qt: number | null;
+  calc_ck_raw: number | null;
+  calc_ck: number | null;
+  calc_total: number | null;
+  calc_total_mround: number | null;
+  letter_grade: GradeLetter | string;
+  clo_scores: Record<string, number>;
+  clo_passed: Record<string, boolean>;
+  has_discrepancy: boolean;
+  discrepancy_fields: string[];
+  reconciled_values: Record<string, number>;
+}
+
+export interface CloSummaryItem {
+  clo_code: string;
+  max_point: number;
+  threshold_point: number;
+  passed: number;
+  sample_size: number;
+  rate: number;
+  rate_pct: number;
+  conclusion: string;
+}
+
+export interface BatchSummaryDTO {
+  total_students: number;
+  absent_count: number;
+  discrepancy_count: number;
+  clos: Record<string, CloSummaryItem>;
+  grade_distribution: Record<string, number>;
+  average_score: number;
+}
+
+export interface BatchListItemDTO {
+  id: number;
+  course_code: string;
+  course_name: string;
+  class_code: string;
+  group_code: string;
+  academic_year: string;
+  semester: string;
+  lecturer_name: string;
+  owner_username: string;
+  status: string;
+  source_filename: string;
+  student_count: number;
+  discrepancy_count: number;
+  anomaly_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExtractedDocumentPreview {
+  filename: string;
+  doc_type: string;
+  summary: string;
+  source?: string;
+}
+
+export interface BatchDetailDTO extends BatchListItemDTO {
+  errors: string[];
+  warnings: string[];
+  anomalies: FormulaAnomaly[];
+  extracted_documents: ExtractedDocumentPreview[];
+  summary: BatchSummaryDTO;
+  students: CalculatedStudentDTO[];
+  decisions: ReconcileDecisionDTO[];
+}
+
+export interface AgentToolTrace {
+  tool: string;
+  arguments: Record<string, unknown>;
+  result_summary: string;
+}
+
+export interface AgentAskResponse {
+  answer: string;
+  tool_traces: AgentToolTrace[];
+  data?: Record<string, unknown>;
+}
+
+export interface TelemetryState {
+  windowWidth: number;
+  windowHeight: number;
+  dpr: number;
+  containerWidth: number;
+  containerTier: "Compact (<600px)" | "Medium (600-959px)" | "Expanded (>=960px)";
+  lastProcessTimeMs: number | null;
+  lastRoundTripMs: number | null;
+  sseStatus: "connected" | "connecting" | "offline" | "reconnecting";
+  lastSseEvent: string | null;
+  gatewayOnline: boolean;
+}

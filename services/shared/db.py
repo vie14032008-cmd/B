@@ -1,0 +1,480 @@
+"""SQLite persistence layer for QT06 Platform (courses, batches, student_scores, reconciliation_decisions)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator, Optional
+
+from services.shared.course_presets import COURSE_PRESETS
+
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "qt06_platform.db"
+
+
+def get_db_path() -> Path:
+    env_path = os.environ.get("QT06_DB_PATH")
+    path = Path(env_path) if env_path else DEFAULT_DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@contextmanager
+def get_conn(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
+    path = db_path or get_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db(db_path: Optional[Path] = None) -> None:
+    with get_conn(db_path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS courses (
+                code TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL,
+                config_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                course_code TEXT NOT NULL REFERENCES courses(code),
+                class_code TEXT NOT NULL,
+                group_code TEXT NOT NULL DEFAULT '01',
+                academic_year TEXT NOT NULL DEFAULT '2026-2027',
+                semester TEXT NOT NULL DEFAULT '1A',
+                lecturer_name TEXT NOT NULL DEFAULT '',
+                owner_username TEXT NOT NULL DEFAULT 'admin',
+                status TEXT NOT NULL DEFAULT 'calculated',
+                source_filename TEXT NOT NULL DEFAULT '',
+                errors_json TEXT NOT NULL DEFAULT '[]',
+                warnings_json TEXT NOT NULL DEFAULT '[]',
+                anomalies_json TEXT NOT NULL DEFAULT '[]',
+                extracted_docs_json TEXT NOT NULL DEFAULT '[]',
+                summary_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS student_scores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                row_no INTEGER NOT NULL,
+                student_id TEXT NOT NULL,
+                last_name TEXT NOT NULL,
+                first_name TEXT NOT NULL,
+                class_name TEXT NOT NULL DEFAULT '',
+                raw_scores_json TEXT NOT NULL,
+                source_cells_json TEXT NOT NULL,
+                absent_fields_json TEXT NOT NULL DEFAULT '[]',
+                is_absent INTEGER NOT NULL DEFAULT 0,
+                excel_qt REAL,
+                excel_ck REAL,
+                excel_total REAL,
+                calc_qt_raw REAL,
+                calc_qt REAL,
+                calc_ck_raw REAL,
+                calc_ck REAL,
+                calc_total REAL,
+                calc_total_mround REAL,
+                letter_grade TEXT NOT NULL DEFAULT 'F',
+                clo_scores_json TEXT NOT NULL,
+                clo_passed_json TEXT NOT NULL,
+                has_discrepancy INTEGER NOT NULL DEFAULT 0,
+                discrepancy_fields_json TEXT NOT NULL DEFAULT '[]',
+                UNIQUE(batch_id, student_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS reconciliation_decisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                student_id TEXT NOT NULL,
+                field_name TEXT NOT NULL,
+                chosen_source TEXT NOT NULL,
+                chosen_value REAL NOT NULL,
+                reason TEXT NOT NULL,
+                decided_by TEXT NOT NULL,
+                decided_at TEXT NOT NULL,
+                UNIQUE(batch_id, student_id, field_name)
+            );
+            """
+        )
+
+        now = _now_iso()
+        for code, preset in COURSE_PRESETS.items():
+            conn.execute(
+                """
+                INSERT INTO courses (code, name, version, config_json, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    name = excluded.name,
+                    version = excluded.version,
+                    config_json = excluded.config_json,
+                    updated_at = excluded.updated_at
+                """,
+                (code, preset.name, preset.version, preset.model_dump_json(), now),
+            )
+
+
+def create_batch(
+    *,
+    course_code: str,
+    class_code: str,
+    group_code: str,
+    academic_year: str,
+    semester: str,
+    lecturer_name: str,
+    owner_username: str,
+    status: str,
+    source_filename: str,
+    errors: list[str],
+    warnings: list[str],
+    anomalies: list[dict[str, Any]],
+    extracted_docs: list[dict[str, Any]],
+    summary: dict[str, Any],
+    students: list[dict[str, Any]],
+    db_path: Optional[Path] = None,
+) -> int:
+    init_db(db_path)
+    now = _now_iso()
+    with get_conn(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO batches (
+                course_code, class_code, group_code, academic_year, semester,
+                lecturer_name, owner_username, status, source_filename,
+                errors_json, warnings_json, anomalies_json, extracted_docs_json,
+                summary_json, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                course_code,
+                class_code,
+                group_code,
+                academic_year,
+                semester,
+                lecturer_name,
+                owner_username,
+                status,
+                source_filename,
+                json.dumps(errors, ensure_ascii=False),
+                json.dumps(warnings, ensure_ascii=False),
+                json.dumps(anomalies, ensure_ascii=False),
+                json.dumps(extracted_docs, ensure_ascii=False),
+                json.dumps(summary, ensure_ascii=False),
+                now,
+                now,
+            ),
+        )
+        batch_id = int(cur.lastrowid)
+        for st in students:
+            conn.execute(
+                """
+                INSERT INTO student_scores (
+                    batch_id, row_no, student_id, last_name, first_name, class_name,
+                    raw_scores_json, source_cells_json, absent_fields_json, is_absent,
+                    excel_qt, excel_ck, excel_total,
+                    calc_qt_raw, calc_qt, calc_ck_raw, calc_ck,
+                    calc_total, calc_total_mround, letter_grade,
+                    clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    batch_id,
+                    st["row_no"],
+                    st["student_id"],
+                    st["last_name"],
+                    st["first_name"],
+                    st.get("class_name", ""),
+                    json.dumps(st.get("raw_scores", {}), ensure_ascii=False),
+                    json.dumps(st.get("source_cells", {}), ensure_ascii=False),
+                    json.dumps(st.get("absent_fields", []), ensure_ascii=False),
+                    1 if st.get("is_absent") else 0,
+                    st.get("excel_qt"),
+                    st.get("excel_ck"),
+                    st.get("excel_total"),
+                    st.get("calc_qt_raw"),
+                    st.get("calc_qt"),
+                    st.get("calc_ck_raw"),
+                    st.get("calc_ck"),
+                    st.get("calc_total"),
+                    st.get("calc_total_mround"),
+                    st.get("letter_grade", "F"),
+                    json.dumps(st.get("clo_scores", {}), ensure_ascii=False),
+                    json.dumps(st.get("clo_passed", {}), ensure_ascii=False),
+                    1 if st.get("has_discrepancy") else 0,
+                    json.dumps(st.get("discrepancy_fields", []), ensure_ascii=False),
+                ),
+            )
+        return batch_id
+
+
+def list_batches(
+    *,
+    allowed_courses: Optional[list[str]] = None,
+    db_path: Optional[Path] = None,
+) -> list[dict[str, Any]]:
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        query = """
+            SELECT b.*, c.name AS course_name,
+                   (SELECT COUNT(*) FROM student_scores s WHERE s.batch_id = b.id) AS student_count,
+                   (SELECT COUNT(*) FROM student_scores s WHERE s.batch_id = b.id AND s.has_discrepancy = 1) AS discrepancy_count
+            FROM batches b
+            JOIN courses c ON c.code = b.course_code
+        """
+        params: list[Any] = []
+        if allowed_courses is not None:
+            if not allowed_courses:
+                return []
+            placeholders = ",".join("?" for _ in allowed_courses)
+            query += f" WHERE b.course_code IN ({placeholders})"
+            params.extend(allowed_courses)
+        query += " ORDER BY b.id DESC"
+        rows = conn.execute(query, params).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            anomalies = json.loads(r["anomalies_json"] or "[]")
+            out.append(
+                {
+                    "id": r["id"],
+                    "course_code": r["course_code"],
+                    "course_name": r["course_name"],
+                    "class_code": r["class_code"],
+                    "group_code": r["group_code"],
+                    "academic_year": r["academic_year"],
+                    "semester": r["semester"],
+                    "lecturer_name": r["lecturer_name"],
+                    "owner_username": r["owner_username"],
+                    "status": r["status"],
+                    "source_filename": r["source_filename"],
+                    "student_count": r["student_count"],
+                    "discrepancy_count": r["discrepancy_count"],
+                    "anomaly_count": len(anomalies),
+                    "created_at": r["created_at"],
+                    "updated_at": r["updated_at"],
+                }
+            )
+        return out
+
+
+def get_batch_detail(
+    batch_id: int,
+    *,
+    only_discrepancy: bool = False,
+    db_path: Optional[Path] = None,
+) -> Optional[dict[str, Any]]:
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        b = conn.execute(
+            """
+            SELECT b.*, c.name AS course_name
+            FROM batches b
+            JOIN courses c ON c.code = b.course_code
+            WHERE b.id = ?
+            """,
+            (batch_id,),
+        ).fetchone()
+        if b is None:
+            return None
+
+        dec_rows = conn.execute(
+            "SELECT * FROM reconciliation_decisions WHERE batch_id = ? ORDER BY id ASC",
+            (batch_id,),
+        ).fetchall()
+        decisions: list[dict[str, Any]] = []
+        dec_by_sid: dict[str, dict[str, float]] = {}
+        for d in dec_rows:
+            item = {
+                "id": d["id"],
+                "batch_id": d["batch_id"],
+                "student_id": d["student_id"],
+                "field_name": d["field_name"],
+                "chosen_source": d["chosen_source"],
+                "chosen_value": d["chosen_value"],
+                "reason": d["reason"],
+                "decided_by": d["decided_by"],
+                "decided_at": d["decided_at"],
+            }
+            decisions.append(item)
+            dec_by_sid.setdefault(d["student_id"], {})[d["field_name"]] = float(d["chosen_value"])
+
+        st_query = "SELECT * FROM student_scores WHERE batch_id = ?"
+        if only_discrepancy:
+            st_query += " AND has_discrepancy = 1"
+        st_query += " ORDER BY row_no ASC"
+        st_rows = conn.execute(st_query, (batch_id,)).fetchall()
+        all_count_row = conn.execute(
+            "SELECT COUNT(*) AS cnt, SUM(has_discrepancy) AS dcnt FROM student_scores WHERE batch_id = ?",
+            (batch_id,),
+        ).fetchone()
+
+        students: list[dict[str, Any]] = []
+        for s in st_rows:
+            sid = s["student_id"]
+            students.append(
+                {
+                    "row_no": s["row_no"],
+                    "student_id": sid,
+                    "last_name": s["last_name"],
+                    "first_name": s["first_name"],
+                    "full_name": f"{s['last_name']} {s['first_name']}".strip(),
+                    "class_name": s["class_name"],
+                    "raw_scores": json.loads(s["raw_scores_json"]),
+                    "source_cells": json.loads(s["source_cells_json"]),
+                    "absent_fields": json.loads(s["absent_fields_json"]),
+                    "is_absent": bool(s["is_absent"]),
+                    "excel_qt": s["excel_qt"],
+                    "excel_ck": s["excel_ck"],
+                    "excel_total": s["excel_total"],
+                    "calc_qt_raw": s["calc_qt_raw"],
+                    "calc_qt": s["calc_qt"],
+                    "calc_ck_raw": s["calc_ck_raw"],
+                    "calc_ck": s["calc_ck"],
+                    "calc_total": s["calc_total"],
+                    "calc_total_mround": s["calc_total_mround"],
+                    "letter_grade": s["letter_grade"],
+                    "clo_scores": json.loads(s["clo_scores_json"]),
+                    "clo_passed": json.loads(s["clo_passed_json"]),
+                    "has_discrepancy": bool(s["has_discrepancy"]),
+                    "discrepancy_fields": json.loads(s["discrepancy_fields_json"]),
+                    "reconciled_values": dec_by_sid.get(sid, {}),
+                }
+            )
+
+        anomalies = json.loads(b["anomalies_json"] or "[]")
+        return {
+            "id": b["id"],
+            "course_code": b["course_code"],
+            "course_name": b["course_name"],
+            "class_code": b["class_code"],
+            "group_code": b["group_code"],
+            "academic_year": b["academic_year"],
+            "semester": b["semester"],
+            "lecturer_name": b["lecturer_name"],
+            "owner_username": b["owner_username"],
+            "status": b["status"],
+            "source_filename": b["source_filename"],
+            "student_count": int(all_count_row["cnt"] or 0),
+            "discrepancy_count": int(all_count_row["dcnt"] or 0),
+            "anomaly_count": len(anomalies),
+            "created_at": b["created_at"],
+            "updated_at": b["updated_at"],
+            "errors": json.loads(b["errors_json"] or "[]"),
+            "warnings": json.loads(b["warnings_json"] or "[]"),
+            "anomalies": anomalies,
+            "extracted_documents": json.loads(b["extracted_docs_json"] or "[]"),
+            "summary": json.loads(b["summary_json"] or "{}"),
+            "students": students,
+            "decisions": decisions,
+        }
+
+
+def save_reconciliation_decision(
+    *,
+    batch_id: int,
+    student_id: str,
+    field_name: str,
+    chosen_source: str,
+    custom_value: Optional[float],
+    reason: str,
+    decided_by: str,
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    reason_clean = (reason or "").strip()
+    if not reason_clean:
+        raise ValueError("Lý do đối soát (reason) là bắt buộc và không được để trống.")
+
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        st = conn.execute(
+            "SELECT * FROM student_scores WHERE batch_id = ? AND student_id = ?",
+            (batch_id, student_id),
+        ).fetchone()
+        if st is None:
+            raise LookupError(f"Không tìm thấy sinh viên '{student_id}' trong batch {batch_id}.")
+
+        if chosen_source == "app":
+            val = {"QT": st["calc_qt"], "CK": st["calc_ck"], "HP": st["calc_total"]}.get(field_name)
+        elif chosen_source == "excel":
+            val = {"QT": st["excel_qt"], "CK": st["excel_ck"], "HP": st["excel_total"]}.get(field_name)
+        elif chosen_source == "custom":
+            if custom_value is None:
+                raise ValueError("custom_value là bắt buộc khi chosen_source='custom'.")
+            val = float(custom_value)
+        else:
+            raise ValueError(f"chosen_source không hợp lệ: {chosen_source}")
+
+        if val is None:
+            raise ValueError(f"Nguồn '{chosen_source}' không có giá trị cho trường '{field_name}'.")
+
+        now = _now_iso()
+        conn.execute(
+            """
+            INSERT INTO reconciliation_decisions (
+                batch_id, student_id, field_name, chosen_source, chosen_value, reason, decided_by, decided_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(batch_id, student_id, field_name) DO UPDATE SET
+                chosen_source = excluded.chosen_source,
+                chosen_value = excluded.chosen_value,
+                reason = excluded.reason,
+                decided_by = excluded.decided_by,
+                decided_at = excluded.decided_at
+            """,
+            (batch_id, student_id, field_name, chosen_source, float(val), reason_clean, decided_by, now),
+        )
+        conn.execute(
+            "UPDATE batches SET status = CASE WHEN status = 'calculated' THEN 'reconciling' ELSE status END, updated_at = ? WHERE id = ?",
+            (now, batch_id),
+        )
+        row = conn.execute(
+            "SELECT * FROM reconciliation_decisions WHERE batch_id = ? AND student_id = ? AND field_name = ?",
+            (batch_id, student_id, field_name),
+        ).fetchone()
+        return dict(row)
+
+
+def finalize_batch(batch_id: int, db_path: Optional[Path] = None) -> dict[str, Any]:
+    detail = get_batch_detail(batch_id, db_path=db_path)
+    if detail is None:
+        raise LookupError(f"Batch {batch_id} không tồn tại.")
+
+    # Ensure every discrepancy student/field has a recorded decision
+    decided_keys = {(d["student_id"], d["field_name"]) for d in detail["decisions"]}
+    missing: list[str] = []
+    for st in detail["students"]:
+        if st["has_discrepancy"]:
+            for fld in st["discrepancy_fields"]:
+                if (st["student_id"], fld) not in decided_keys:
+                    missing.append(f"{st['student_id']} ({fld})")
+
+    if missing:
+        raise ValueError(
+            "Còn sinh viên có chênh lệch chưa được đối soát: " + ", ".join(missing[:10])
+        )
+
+    now = _now_iso()
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE batches SET status = 'finalized', updated_at = ? WHERE id = ?",
+            (now, batch_id),
+        )
+    return get_batch_detail(batch_id, db_path=db_path)  # type: ignore[return-value]

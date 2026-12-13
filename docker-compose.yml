@@ -1,0 +1,64 @@
+services:
+  ingestion-service:
+    build:
+      context: .
+      dockerfile: services/ingestion-service/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - DATA_GV_DIR=/data_GV
+    volumes:
+      - ../data_GV:/data_GV:ro
+
+  clo-engine-service:
+    build:
+      context: .
+      dockerfile: services/clo-engine-service/Dockerfile
+    ports:
+      - "8002:8002"
+
+  export-service:
+    build:
+      context: .
+      dockerfile: services/export-service/Dockerfile
+    ports:
+      - "8003:8003"
+    environment:
+      - QT06_TEMPLATES_DIR=/app/Project/excel_templates
+
+  agent-service:
+    build:
+      context: .
+      dockerfile: services/agent-service/Dockerfile
+    ports:
+      - "8004:8004"
+    environment:
+      - QT06_DB_PATH=/app/services/data/qt06_platform.db
+    volumes:
+      - qt06_data:/app/services/data
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - SERVICE_MODE=distributed
+      - INGESTION_SERVICE_URL=http://ingestion-service:8001
+      - CLO_ENGINE_URL=http://clo-engine-service:8002
+      - EXPORT_SERVICE_URL=http://export-service:8003
+      - AGENT_SERVICE_URL=http://agent-service:8004
+      - QT06_DB_PATH=/app/services/data/qt06_platform.db
+      - DATA_GV_DIR=/data_GV
+    volumes:
+      - qt06_data:/app/services/data
+      - ../data_GV:/data_GV:ro
+    depends_on:
+      - ingestion-service
+      - clo-engine-service
+      - export-service
+      - agent-service
+
+volumes:
+  qt06_data:

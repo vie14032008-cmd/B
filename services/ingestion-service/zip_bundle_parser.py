@@ -1,0 +1,84 @@
+"""ZIP Bundle Parser combining primary Excel gradebook + PDF/DOCX/TXT course artifacts."""
+
+from __future__ import annotations
+
+import os
+import zipfile
+import io
+from typing import Optional
+
+from doc_parser import parse_docx_bytes, parse_pdf_bytes, parse_txt_bytes
+from excel_parser import parse_excel_bytes
+from services.shared.schemas import FormulaAnomaly, IngestionResult
+
+
+def parse_zip_bundle(
+    filename: str,
+    data: bytes,
+    *,
+    course_code: Optional[str] = None,
+    class_code: Optional[str] = None,
+) -> IngestionResult:
+    extracted_docs: list[dict] = []
+    excel_candidates: list[tuple[str, bytes]] = []
+
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for name in zf.namelist():
+            if name.endswith("/") or "__MACOSX" in name or os.path.basename(name).startswith("."):
+                continue
+            low = name.lower()
+            raw = zf.read(name)
+            base = os.path.basename(name)
+            if low.endswith(".xlsx") and not base.startswith("~$"):
+                excel_candidates.append((base, raw))
+            elif low.endswith(".pdf"):
+                extracted_docs.append(parse_pdf_bytes(base, raw))
+            elif low.endswith(".docx"):
+                extracted_docs.append(parse_docx_bytes(base, raw))
+            elif low.endswith(".txt"):
+                extracted_docs.append(parse_txt_bytes(base, raw))
+
+    if not excel_candidates:
+        return IngestionResult(
+            course_code=(course_code or "CMP6086").upper(),
+            class_code=class_code or "",
+            source_filename=filename,
+            source_format="zip",
+            extracted_documents=extracted_docs,
+            errors=[f"Không tìm thấy tệp bảng điểm .xlsx trong gói '{filename}'."],
+        )
+
+    # Prefer Rubric / QT / Mẫu_bảng_điểm over secondary workbooks
+    excel_candidates.sort(key=lambda item: (0 if ("rubric" in item[0].lower() or "cos" in item[0].lower()) else 1, len(item[0])))
+    xlsx_name, xlsx_bytes = excel_candidates[0]
+    result = parse_excel_bytes(xlsx_name, xlsx_bytes, course_code=course_code, class_code=class_code)
+    result.source_filename = filename
+    result.source_format = "zip"
+    result.extracted_documents = extracted_docs
+
+    # Enrich lecturer metadata from SoTheoDoi DOCX if missing
+    for doc in extracted_docs:
+        meta = doc.get("metadata") or {}
+        if meta.get("lecturer_name") and result.lecturer_name == "Bùi Danh Hường":
+            result.lecturer_name = meta["lecturer_name"]
+        if meta.get("lecturer_code") and not result.lecturer_code:
+            result.lecturer_code = meta["lecturer_code"]
+
+    # Check COS120 DCCT PI2.3 typo vs PLO-PI
+    if result.course_code.startswith("COS120"):
+        dcct_docs = [d for d in extracted_docs if d.get("doc_type") == "DCCT"]
+        if dcct_docs:
+            result.anomalies.append(
+                FormulaAnomaly(
+                    code="DOC_MAPPING_NOTE",
+                    severity="info",
+                    sheet=dcct_docs[0]["filename"],
+                    cell="Mục 10 (CLO3)",
+                    message=(
+                        "Ghi chú đối soát tài liệu: DCCT COS120 mục 10 ghi PI2.3 tương ứng PLO3, "
+                        "trong khi bảng trích ngang mục 9 và PLO-PI quy định PI2.x thuộc nhóm PLO2."
+                    ),
+                )
+            )
+
+    return result

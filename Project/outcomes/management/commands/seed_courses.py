@@ -1,26 +1,30 @@
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from outcomes.models import ClassSection, CourseConfig
-from outcomes.services.calculator import CMP1048_DEFAULT_CONFIG, CMP6086_DEFAULT_CONFIG
+from outcomes.services.calculator import (
+    CMP1048_DEFAULT_CONFIG,
+    CMP6086_DEFAULT_CONFIG,
+    COS120_DEFAULT_CONFIG,
+    COS321_DEFAULT_CONFIG,
+)
+
+
+def _get_or_create_demo_user(username: str, first_name: str, last_name: str, email: str):
+    User = get_user_model()
+    user, created = User.objects.get_or_create(
+        username=username,
+        defaults={"first_name": first_name, "last_name": last_name, "email": email},
+    )
+    if created or not user.password or not user.has_usable_password():
+        user.set_password("demo1234")
+        user.save()
+    return user
 
 
 def ensure_courses_seeded() -> dict[str, tuple[CourseConfig, ClassSection]]:
-    User = get_user_model()
-    gv6086, created6086 = User.objects.get_or_create(
-        username="gv_cmp6086",
-        defaults={"first_name": "Bùi Danh", "last_name": "Hường", "email": "gv6086@example.edu.vn"},
-    )
-    if created6086 or not gv6086.password or not gv6086.has_usable_password():
-        gv6086.set_password("demo1234")
-        gv6086.save()
-
-    gv1048, created1048 = User.objects.get_or_create(
-        username="gv_cmp1048",
-        defaults={"first_name": "Lê Nhật", "last_name": "Tùng", "email": "gv1048@example.edu.vn"},
-    )
-    if created1048 or not gv1048.password or not gv1048.has_usable_password():
-        gv1048.set_password("demo1234")
-        gv1048.save()
+    gv6086 = _get_or_create_demo_user("gv_cmp6086", "Bùi Danh", "Hường", "gv6086@example.edu.vn")
+    gv1048 = _get_or_create_demo_user("gv_cmp1048", "Lê Nhật", "Tùng", "gv1048@example.edu.vn")
+    gv_cos120 = _get_or_create_demo_user("gv_cos120", "Võ Tấn", "Dũng", "gv_cos120@example.edu.vn")
 
     result = {}
     for cfg_data, sec_defaults, owner in [
@@ -54,6 +58,36 @@ def ensure_courses_seeded() -> dict[str, tuple[CourseConfig, ClassSection]]:
             },
             gv1048,
         ),
+        (
+            COS120_DEFAULT_CONFIG,
+            {
+                "class_code": "25DTHB3",
+                "group_code": "08",
+                "academic_year": "2026 – 2027",
+                "semester": "1A",
+                "cohort": "2025",
+                "lecturer_name": "Võ Tấn Dũng",
+                "department": "Khoa CNTT",
+                "program_name": "Công nghệ thông tin",
+                "degree_level": "Đại học",
+            },
+            gv_cos120,
+        ),
+        (
+            COS321_DEFAULT_CONFIG,
+            {
+                "class_code": "25DTHD1",
+                "group_code": "12",
+                "academic_year": "2026 – 2027",
+                "semester": "1A",
+                "cohort": "2025",
+                "lecturer_name": "Võ Tấn Dũng",
+                "department": "Khoa CNTT",
+                "program_name": "Công nghệ thông tin",
+                "degree_level": "Đại học",
+            },
+            gv_cos120,
+        ),
     ]:
         cfg, _ = CourseConfig.objects.update_or_create(
             code=cfg_data["code"],
@@ -85,7 +119,7 @@ def ensure_courses_seeded() -> dict[str, tuple[CourseConfig, ClassSection]]:
 
 
 class Command(BaseCommand):
-    help = "Seed CMP6086 and CMP1048 CourseConfig, default ClassSections, and demo lecturer accounts"
+    help = "Seed CMP6086, CMP1048, COS120, and COS321 CourseConfig, default ClassSections, and demo lecturer accounts"
 
     def handle(self, *args, **options):
         res = ensure_courses_seeded()

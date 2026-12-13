@@ -1,0 +1,25 @@
+# Python & Virtual Environments
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Node.js / Frontend Web
+node_modules/
+frontend-web/node_modules/
+frontend-web/dist/
+
+# Flutter / Mobile
+mobile-flutter/build/
+mobile-flutter/.dart_tool/
+
+# Local Runtime Databases & Generated Outputs
+services/data/*.db
+outputs_verified/
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+.env

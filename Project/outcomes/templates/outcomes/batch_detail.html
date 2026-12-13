@@ -12,7 +12,8 @@
       </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <a class="btn btn-primary" href="{% url 'download_export' batch.id 'zip' %}">Tải trọn bộ 4 tệp (.zip)</a>
+      <a class="btn btn-primary" href="{% url 'download_export' batch.id 'zip' %}">Tải trọn bộ 5 tệp (.zip)</a>
+      <a class="btn btn-outline" href="{% url 'download_export' batch.id 'tinh_clo' %}">Tính điểm CLO</a>
       <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm02b' %}">BM02b</a>
       <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm04' %}">BM04</a>
       <a class="btn btn-outline" href="{% url 'download_export' batch.id 'bm05ab' %}">BM05a,b</a>
@@ -95,12 +96,20 @@
           <th>STT</th><th>MSSV</th><th>Họ và tên</th>
           {% if course_code == 'CMP1048' %}
             <th class="num">AT</th><th class="num">CW</th><th class="num">EXAM</th>
+            <th class="num">TC1</th><th class="num">TC2</th><th class="num">TC3</th><th class="num">TC4</th>
+          {% elif course_code == 'COS120' %}
+            <th class="num">AT</th><th class="num">HW</th><th class="num">GK</th>
+            <th class="num">B1</th><th class="num">B2</th><th class="num">B3</th><th class="num">B4</th>
+          {% elif course_code == 'COS321' %}
+            <th class="num">AT</th><th class="num">TH1</th><th class="num">TH2</th><th class="num">TH3</th>
+            <th class="num">TH4</th><th class="num">TH5</th><th class="num">TH6</th>
           {% else %}
             <th class="num">AT</th><th class="num">CW1</th><th class="num">CW2</th><th class="num">EXAM</th>
+            <th class="num">TC1</th><th class="num">TC2</th><th class="num">TC3</th><th class="num">TC4</th>
           {% endif %}
-          <th class="num">TC1</th><th class="num">TC2</th><th class="num">TC3</th><th class="num">TC4</th>
           <th class="num">QT (App/XL)</th><th class="num">CK (App/XL)</th><th class="num">HP (App/XL)</th>
-          <th class="num">CLO1</th><th class="num">CLO2</th><th class="num">CLO3</th><th class="num">CLO4</th>
+          <th class="num">CLO1</th><th class="num">CLO2</th><th class="num">CLO3</th>
+          {% if course_code != 'COS321' %}<th class="num">CLO4</th>{% endif %}
           <th>Đối soát &amp; Truy vết</th>
         </tr>
       </thead>
@@ -115,23 +124,43 @@
               <td class="num">{{ s.raw_scores.AT|default_if_none:"—" }}</td>
               <td class="num">{{ s.raw_scores.CW|default_if_none:"—" }}</td>
               <td class="num">{{ s.raw_scores.EXAM|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC1|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC2|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC3|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC4|default_if_none:"—" }}</td>
+            {% elif course_code == 'COS120' %}
+              <td class="num">{{ s.raw_scores.AT|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.HW|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.GK|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CK_B1|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CK_B2|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CK_B3|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.CK_B4|default_if_none:"—" }}</td>
+            {% elif course_code == 'COS321' %}
+              <td class="num">{{ s.raw_scores.AT|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.B1|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.B2|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.B3|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.B4|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.B5|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.B6|default_if_none:"—" }}</td>
             {% else %}
               <td class="num">{{ s.raw_scores.AT|default_if_none:"—" }}</td>
               <td class="num">{{ s.raw_scores.CW1|default_if_none:"—" }}</td>
               <td class="num">{{ s.raw_scores.CW2|default_if_none:"—" }}</td>
               <td class="num">{{ s.raw_scores.EXAM|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC1|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC2|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC3|default_if_none:"—" }}</td>
+              <td class="num">{{ s.raw_scores.PRE_TC4|default_if_none:"—" }}</td>
             {% endif %}
-            <td class="num">{{ s.raw_scores.PRE_TC1|default_if_none:"—" }}</td>
-            <td class="num">{{ s.raw_scores.PRE_TC2|default_if_none:"—" }}</td>
-            <td class="num">{{ s.raw_scores.PRE_TC3|default_if_none:"—" }}</td>
-            <td class="num">{{ s.raw_scores.PRE_TC4|default_if_none:"—" }}</td>
             <td class="num">{{ row.eff_qt }}{% if s.excel_qt is not None %} / <span class="muted">{{ s.excel_qt }}</span>{% endif %}</td>
             <td class="num">{{ row.eff_ck }}{% if s.excel_ck is not None %} / <span class="muted">{{ s.excel_ck }}</span>{% endif %}</td>
             <td class="num"><strong>{{ row.eff_hp }}</strong>{% if s.excel_total is not None %} / <span class="muted">{{ s.excel_total }}</span>{% endif %}</td>
             <td class="num">{{ s.clo_scores.CLO1|floatformat:2 }}</td>
             <td class="num">{{ s.clo_scores.CLO2|floatformat:2 }}</td>
             <td class="num">{{ s.clo_scores.CLO3|floatformat:2 }}</td>
-            <td class="num">{{ s.clo_scores.CLO4|floatformat:2 }}</td>
+            {% if course_code != 'COS321' %}<td class="num">{{ s.clo_scores.CLO4|floatformat:2 }}</td>{% endif %}
             <td>
               <details>
                 <summary style="cursor:pointer; font-size:12px;">

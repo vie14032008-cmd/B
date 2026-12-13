@@ -1,0 +1,92 @@
+/* Responsive layout container & safe-area utilities (no WDS CSS tokens overridden) */
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: #f4f6f9;
+}
+
+.qt06-app-shell {
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  box-sizing: border-box;
+  container-type: inline-size;
+  container-name: qt06-shell;
+}
+
+.qt06-responsive-container {
+  container-type: inline-size;
+  container-name: qt06-panel;
+  width: 100%;
+}
+
+.qt06-grid-auto {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@container qt06-panel (min-width: 600px) {
+  .qt06-grid-auto {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container qt06-panel (min-width: 960px) {
+  .qt06-grid-auto {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.qt06-grid-2col {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@container qt06-panel (min-width: 720px) {
+  .qt06-grid-2col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.qt06-grid-5step {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@container qt06-panel (min-width: 600px) {
+  .qt06-grid-5step {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container qt06-panel (min-width: 960px) {
+  .qt06-grid-5step {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.qt06-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qt06-chat-scroll {
+  max-height: min(420px, 52dvh);
+  overflow-y: auto;
+}
+
+.qt06-hero-surface {
+  background: linear-gradient(135deg, #102a43 0%, #1d4ed8 60%, #0f766e 100%);
+  border-radius: 12px;
+  color: #ffffff;
+}

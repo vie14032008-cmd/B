@@ -14,9 +14,9 @@
         {% endfor %}
       </select>
 
-      <label for="gradebook_file">Tệp điểm Excel (.xlsx)</label>
-      <input id="gradebook_file" type="file" name="gradebook_file" accept=".xlsx" required>
-      <p class="muted">Hỗ trợ tệp <code>CMP6086_Tinh diem CLO...xlsx</code> (Bang1_QT + Bang2_CK) hoặc tệp <code>BM05a,b...xlsx</code>.</p>
+      <label for="gradebook_file">Tệp điểm Excel (.xlsx) hoặc gói (.zip)</label>
+      <input id="gradebook_file" type="file" name="gradebook_file" accept=".xlsx,.zip" required>
+      <p class="muted">Hỗ trợ tệp <code>Tinh diem CLO</code>, <code>BM05a,b</code>, <code>Rubric QT-CK</code>, bảng điểm thô <code>COS120</code>/<code>COS321</code> hoặc gói <code>.zip</code>.</p>
 
       <button type="submit" class="btn btn-primary" style="margin-top:8px;">Nạp tệp &amp; Tính CLO</button>
     </form>
@@ -48,12 +48,12 @@
   </div>
 
   <div class="card">
-    <h2>2. Cấu hình quy tắc hai học phần</h2>
+    <h2>2. Cấu hình quy tắc bốn học phần</h2>
     {% for c in configs %}
       <div style="margin-bottom:16px;">
         <p style="margin-bottom:4px;"><strong>{{ c.code }} – {{ c.name }}</strong> (Phiên bản {{ c.version }})</p>
         <p class="muted" style="margin-top:0;">
-          Làm tròn: <code>{% if c.code == 'CMP6086' %}MROUND 0,5{% else %}1 chữ số / MROUND 0,5{% endif %}</code> •
+          Làm tròn: <code>{% if c.code == 'CMP1048' %}1 chữ số / MROUND 0,5{% else %}MROUND 0,5{% endif %}</code> •
           Ngưỡng cá nhân: <code>60%</code> • Ngưỡng đạt lớp: <code>70%</code>
         </p>
         <table>
@@ -66,6 +66,15 @@
               <tr><td>CLO2</td><td class="num">50%</td><td class="num">5.0</td><td>EXAM (20%) + PRE_TC1 (20%) + PRE_TC3 (10%)</td></tr>
               <tr><td>CLO3</td><td class="num">15%</td><td class="num">1.5</td><td>PRE_TC2 (5%) + PRE_TC4 (10%)</td></tr>
               <tr><td>CLO4</td><td class="num">5%</td><td class="num">0.5</td><td>PRE_TC1 (5%) • <em>AT (15%) tính riêng ngoài CLO</em></td></tr>
+            {% elif c.code == 'COS120' %}
+              <tr><td>CLO1</td><td class="num">40%</td><td class="num">4.0</td><td>HW (5%) + GK (10%) + CK Bài 1–4 (25%)</td></tr>
+              <tr><td>CLO2</td><td class="num">10%</td><td class="num">1.0</td><td>HW (5%) + CK Bài 2 (5%)</td></tr>
+              <tr><td>CLO3</td><td class="num">30%</td><td class="num">3.0</td><td>HW (5%) + GK (5%) + CK Bài 1,3,4 (20%)</td></tr>
+              <tr><td>CLO4</td><td class="num">20%</td><td class="num">2.0</td><td>AT (20%)</td></tr>
+            {% elif c.code == 'COS321' %}
+              <tr><td>CLO1</td><td class="num">35%</td><td class="num">3.5</td><td>TH1 (10%) + TH2 (10%) + TH3 (15%)</td></tr>
+              <tr><td>CLO2</td><td class="num">35%</td><td class="num">3.5</td><td>TH4 (10%) + TH5 (15%) + TH6 (10%)</td></tr>
+              <tr><td>CLO3</td><td class="num">30%</td><td class="num">3.0</td><td>AT (30%) • <em>100% Quá trình</em></td></tr>
             {% else %}
               <tr><td>CLO1</td><td class="num">10%</td><td class="num">1.0</td><td>CW1 (10%)</td></tr>
               <tr><td>CLO2</td><td class="num">40%</td><td class="num">4.0</td><td>CW2 (10%) + PRE_TC1 (15%) + PRE_TC2 (15%)</td></tr>

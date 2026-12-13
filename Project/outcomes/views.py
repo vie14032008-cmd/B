@@ -21,6 +21,7 @@ from outcomes.services.excel_exporter import (
     export_bm04,
     export_bm05ab,
     export_bm06,
+    export_tinh_clo,
 )
 from outcomes.services.excel_importer import import_gradebook_workbook
 
@@ -91,10 +92,11 @@ def dashboard(request):
 
         uploaded = request.FILES.get("gradebook_file")
         if not uploaded:
-            messages.error(request, "Vui lòng chọn tệp Excel (.xlsx) để nạp.")
+            messages.error(request, "Vui lòng chọn tệp Excel (.xlsx) hoặc gói (.zip) để nạp.")
             return redirect("dashboard")
-        if not uploaded.name.lower().endswith(".xlsx"):
-            messages.error(request, "Chỉ hỗ trợ định dạng .xlsx.")
+        lower_name = uploaded.name.lower()
+        if not (lower_name.endswith(".xlsx") or lower_name.endswith(".zip")):
+            messages.error(request, "Chỉ hỗ trợ định dạng .xlsx hoặc .zip.")
             return redirect("dashboard")
 
         batch = ImportBatch.objects.create(
@@ -224,7 +226,7 @@ def finalize_batch(request, batch_id: int):
         return redirect("batch_detail", batch_id=batch.id)
     batch.status = "finalized"
     batch.save(update_fields=["status", "updated_at"])
-    messages.success(request, "Đã chốt hồ sơ thành công! Bạn có thể tải bộ 4 tệp Excel QT06.")
+    messages.success(request, "Đã chốt hồ sơ thành công! Bạn có thể tải bộ 5 tệp Excel QT06.")
     return redirect("batch_detail", batch_id=batch.id)
 
 
@@ -251,6 +253,7 @@ def download_export(request, batch_id: int, kind: str):
         "bm04": (export_bm04, f"2024_BM04_QT06_{code}_{cls}.xlsx"),
         "bm05ab": (export_bm05ab, f"2024_BM05a,b_QT06_{code}_{cls}.xlsx"),
         "bm06": (export_bm06, f"2024_BM06_QT06_{code}_{cls}.xlsx"),
+        "tinh_clo": (export_tinh_clo, f"{code}_Tinh diem CLO (Bang 1, Bang 2, Tong hop).xlsx"),
     }
     if kind not in exporters:
         return HttpResponse("Loại biểu mẫu không hợp lệ.", status=400)
