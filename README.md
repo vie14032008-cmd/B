@@ -6,7 +6,8 @@
 
 ## 1. Tính năng Nổi bật & Học phần Hỗ trợ
 
-- **Hỗ trợ 4 bộ học phần thực tế**:
+- **Universal Zero-Template Schema Auto-Discovery (Mọi môn học bất kỳ)**: Không còn phụ thuộc template lưu cứng! Giảng viên có thể nạp bất kỳ bảng điểm `.xlsx` hoặc gói `.zip` của môn mới (số CLO `2..6+`, tỷ trọng `40/60`, `30/70`, `50/50` hoặc `100% QT`, chế độ thang 10 hoặc cộng gộp `additive`) với chế độ `AUTO` hoặc **Universal Auto-Infer Wizard** để tự suy luận cấu trúc, kiểm tra bất thường công thức, chỉnh trọng số và xuất hồ sơ QT06 chuẩn.
+- **Kiểm chứng 100% Golden trên 4 bộ học phần thực tế**:
   - **`CMP6086`** (*Nhập môn ngành Khoa học dữ liệu*, 10 SV): 8 cột điểm thang 10, phát hiện lệch làm tròn kép `ROUND(..., 1)` vs `MROUND(..., 0.5)`.
   - **`CMP1048`** (*Mạng xã hội*, 29 SV): 7 cột điểm, xử lý `AT` (15%) ngoài 4 CLO, `PRE_TC1` (25%) tách đôi `20% CLO2 + 5% CLO4`, và trạng thái vắng `'V'`.
   - **`COS120`** (*Cấu trúc dữ liệu & Giải thuật*, 51 SV): QT (50%) + CK cộng gộp `Bài 1..4` phân bổ theo `Khung de thi 2026.txt`, cảnh báo sheet CK copy-paste header QT và đối chiếu DCCT/PLO-PI.

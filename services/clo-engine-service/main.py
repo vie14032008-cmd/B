@@ -14,9 +14,10 @@ for p in (str(ROOT_DIR), str(SERVICE_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from typing import Optional
 from engine import calculate_batch  # noqa: E402
 from services.shared.course_presets import COURSE_PRESETS, get_course_preset  # noqa: E402
-from services.shared.schemas import BatchSummaryDTO, CalculatedStudentDTO, ParsedStudentRecord  # noqa: E402
+from services.shared.schemas import BatchSummaryDTO, CalculatedStudentDTO, CoursePreset, ParsedStudentRecord  # noqa: E402
 
 app = FastAPI(title="QT06 CLO Engine Service", version="1.0.0")
 
@@ -24,6 +25,7 @@ app = FastAPI(title="QT06 CLO Engine Service", version="1.0.0")
 class CalculateRequest(BaseModel):
     course_code: str
     students: list[ParsedStudentRecord]
+    course_preset: Optional[CoursePreset] = None
 
 
 class CalculateResponse(BaseModel):
@@ -53,7 +55,7 @@ def get_course(course_code: str):
 @app.post("/calculate", response_model=CalculateResponse)
 def calculate(req: CalculateRequest):
     try:
-        students, summary = calculate_batch(req.course_code, req.students)
+        students, summary = calculate_batch(req.course_code, req.students, preset=req.course_preset)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return CalculateResponse(course_code=req.course_code.upper(), students=students, summary=summary)

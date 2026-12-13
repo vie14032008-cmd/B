@@ -684,6 +684,33 @@ COURSE_PRESETS: dict[str, CoursePreset] = {
 
 def get_course_preset(course_code: str) -> CoursePreset:
     key = (course_code or "").strip().upper()
-    if key not in COURSE_PRESETS:
-        raise KeyError(f"Unsupported course code: {course_code}")
-    return COURSE_PRESETS[key]
+    if key in COURSE_PRESETS:
+        # Built-in presets can still be overridden by custom edits in DB if saved, otherwise return built-in
+        try:
+            from services.shared.db import get_course_from_db
+
+            db_preset = get_course_from_db(key)
+            if db_preset is not None:
+                return db_preset
+        except Exception:
+            pass
+        return COURSE_PRESETS[key]
+    try:
+        from services.shared.db import get_course_from_db
+
+        db_preset = get_course_from_db(key)
+        if db_preset is not None:
+            return db_preset
+    except Exception:
+        pass
+    raise KeyError(f"Unsupported course code: {course_code}")
+
+
+def resolve_course_preset(course_code: str, override_preset: Any = None) -> CoursePreset:
+    """Resolve CoursePreset from an inline dict/CoursePreset object first, then DB, then built-ins."""
+    if override_preset is not None:
+        if isinstance(override_preset, CoursePreset):
+            return override_preset
+        if isinstance(override_preset, dict):
+            return CoursePreset.model_validate(override_preset)
+    return get_course_preset(course_code)

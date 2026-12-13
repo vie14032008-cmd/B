@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -24,26 +24,35 @@ for p in (str(ROOT_DIR), str(SERVICE_DIR)):
         sys.path.insert(0, p)
 
 from auth import (  # noqa: E402
+    BUILTIN_LOCKED_COURSES,
     assert_course_access,
     authenticate_user,
     create_access_token,
     get_current_user,
 )
-from services.shared.course_presets import COURSE_PRESETS  # noqa: E402
+from services.shared.course_presets import COURSE_PRESETS, get_course_preset  # noqa: E402
 from services.shared.db import (  # noqa: E402
     create_batch,
     finalize_batch,
     get_batch_detail,
+    get_course_from_db,
     init_db,
+    list_all_courses,
     list_batches,
+    list_custom_course_codes_for_user,
+    replace_batch_recalculation,
     save_reconciliation_decision,
+    upsert_course_preset,
 )
 from services.shared.schemas import (  # noqa: E402
     AgentAskRequest,
     AgentAskResponse,
+    CourseInferResponse,
+    CoursePreset,
     IngestionResult,
     LoginRequest,
     LoginResponse,
+    ParsedStudentRecord,
     ReconcileRequest,
     UserDTO,
 )
@@ -161,43 +170,148 @@ def auth_me(user: UserDTO = Depends(get_current_user)):
 
 @app.get("/api/v1/courses")
 def get_courses():
-    return [p.model_dump() for p in COURSE_PRESETS.values()]
+    return [p.model_dump() for p in list_all_courses()]
+
+
+@app.post("/api/v1/courses")
+async def create_or_update_course(
+    preset: CoursePreset,
+    user: UserDTO = Depends(get_current_user),
+):
+    code = preset.code.strip().upper()
+    assert_course_access(user, code)
+    normalized = preset.model_copy(update={"code": code})
+    saved = upsert_course_preset(
+        normalized,
+        owner_username=user.username,
+        is_custom=(code not in BUILTIN_LOCKED_COURSES),
+    )
+    await _publish_event("course_saved", {"course_code": code})
+    return saved.model_dump()
+
+
+@app.put("/api/v1/courses/{course_code}")
+async def update_course(
+    course_code: str,
+    preset: CoursePreset,
+    user: UserDTO = Depends(get_current_user),
+):
+    code = course_code.strip().upper()
+    assert_course_access(user, code)
+    normalized = preset.model_copy(update={"code": code})
+    saved = upsert_course_preset(
+        normalized,
+        owner_username=user.username,
+        is_custom=(code not in BUILTIN_LOCKED_COURSES),
+    )
+    await _publish_event("course_saved", {"course_code": code})
+    return saved.model_dump()
+
+
+@app.post("/api/v1/courses/infer", response_model=CourseInferResponse)
+async def infer_course_endpoint(
+    file: UploadFile = File(...),
+    course_code: Optional[str] = Form(default=None),
+    class_code: Optional[str] = Form(default=None),
+    user: UserDTO = Depends(get_current_user),
+):
+    req_code = (course_code or "").strip()
+    if req_code and req_code.upper() != "AUTO":
+        assert_course_access(user, req_code)
+
+    raw = await file.read()
+    fname = file.filename or "upload.xlsx"
+    if _service_mode() == "distributed":
+        urls = _service_urls()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{urls['ingestion']}/ingest/infer",
+                files={"file": (fname, raw)},
+                data={k: v for k, v in {"course_code": req_code or None, "class_code": class_code}.items() if v},
+            )
+            if resp.status_code >= 400:
+                raise HTTPException(status_code=resp.status_code, detail=resp.text)
+            res = CourseInferResponse(**resp.json())
+    else:
+        ing_mod, _, _, _ = _get_embedded_modules()
+        try:
+            res = ing_mod.infer_bytes(fname, raw, course_code=req_code or None, class_code=class_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    assert_course_access(user, res.preset.code)
+    return res
 
 
 @app.get("/api/v1/batches")
 def get_batches(request: Request, user: UserDTO = Depends(get_current_user)):
-    allowed = None if user.role == "admin" else user.allowed_courses
+    if user.role == "admin":
+        allowed = None
+    else:
+        custom_codes = list_custom_course_codes_for_user(user.username)
+        allowed = list(dict.fromkeys([*user.allowed_courses, *custom_codes]))
     items = list_batches(allowed_courses=allowed)
     return _json_with_etag(request, items)
+
+
+async def _run_calculation_service(
+    course_code: str,
+    students: list[ParsedStudentRecord],
+    preset: Optional[CoursePreset] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if _service_mode() == "distributed":
+        urls = _service_urls()
+        payload: dict[str, Any] = {
+            "course_code": course_code,
+            "students": [s.model_dump() for s in students],
+        }
+        if preset is not None:
+            payload["course_preset"] = preset.model_dump()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(f"{urls['clo']}/calculate", json=payload)
+            if resp.status_code >= 400:
+                raise HTTPException(status_code=resp.status_code, detail=resp.text)
+            calc_data = resp.json()
+            return calc_data["students"], calc_data["summary"]
+
+    _, eng_mod, _, _ = _get_embedded_modules()
+    st_dtos, summary_dto = eng_mod.calculate_batch(course_code, students, preset=preset)
+    return [s.model_dump() for s in st_dtos], summary_dto.model_dump()
 
 
 async def _run_pipeline_and_persist(
     ingestion: IngestionResult,
     owner: UserDTO,
+    *,
+    force_upsert_preset: bool = False,
 ) -> dict[str, Any]:
     target_code = ingestion.course_code.upper()
     assert_course_access(owner, target_code)
 
-    if _service_mode() == "distributed":
-        urls = _service_urls()
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(
-                f"{urls['clo']}/calculate",
-                json={
-                    "course_code": target_code,
-                    "students": [s.model_dump() for s in ingestion.students],
-                },
-            )
-            if resp.status_code >= 400:
-                raise HTTPException(status_code=resp.status_code, detail=resp.text)
-            calc_data = resp.json()
-            students_calc = calc_data["students"]
-            summary = calc_data["summary"]
+    saved_preset = get_course_from_db(target_code)
+    effective_preset: Optional[CoursePreset] = None
+    if force_upsert_preset and ingestion.inferred_preset is not None:
+        effective_preset = upsert_course_preset(
+            ingestion.inferred_preset.model_copy(update={"code": target_code}),
+            owner_username=owner.username,
+            is_custom=(target_code not in BUILTIN_LOCKED_COURSES),
+        )
+    elif saved_preset is not None:
+        effective_preset = saved_preset
+    elif ingestion.inferred_preset is not None:
+        effective_preset = upsert_course_preset(
+            ingestion.inferred_preset.model_copy(update={"code": target_code}),
+            owner_username=owner.username,
+            is_custom=(target_code not in BUILTIN_LOCKED_COURSES),
+        )
     else:
-        _, eng_mod, _, _ = _get_embedded_modules()
-        st_dtos, summary_dto = eng_mod.calculate_batch(target_code, ingestion.students)
-        students_calc = [s.model_dump() for s in st_dtos]
-        summary = summary_dto.model_dump()
+        effective_preset = get_course_preset(target_code)
+
+    students_calc, summary = await _run_calculation_service(
+        target_code,
+        ingestion.students,
+        preset=effective_preset,
+    )
 
     has_disc = any(s["has_discrepancy"] for s in students_calc)
     if ingestion.errors:
@@ -234,20 +348,38 @@ async def upload_batch(
     file: UploadFile = File(...),
     course_code: Optional[str] = Form(default=None),
     class_code: Optional[str] = Form(default=None),
+    custom_preset_json: Optional[str] = Form(default=None),
     user: UserDTO = Depends(get_current_user),
 ):
-    if course_code:
-        assert_course_access(user, course_code)
+    req_code = (course_code or "").strip()
+    if req_code and req_code.upper() != "AUTO":
+        assert_course_access(user, req_code)
+
+    parsed_custom_preset: Optional[CoursePreset] = None
+    if custom_preset_json and custom_preset_json.strip():
+        try:
+            parsed_custom_preset = CoursePreset.model_validate_json(custom_preset_json)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"custom_preset_json không hợp lệ: {exc}")
 
     raw = await file.read()
     fname = file.filename or "upload.xlsx"
     if _service_mode() == "distributed":
         urls = _service_urls()
         async with httpx.AsyncClient(timeout=30.0) as client:
+            form_data = {
+                k: v
+                for k, v in {
+                    "course_code": req_code or None,
+                    "class_code": class_code,
+                    "custom_preset_json": custom_preset_json if parsed_custom_preset is not None else None,
+                }.items()
+                if v
+            }
             resp = await client.post(
                 f"{urls['ingestion']}/ingest/file",
                 files={"file": (fname, raw)},
-                data={k: v for k, v in {"course_code": course_code, "class_code": class_code}.items() if v},
+                data=form_data,
             )
             if resp.status_code >= 400:
                 raise HTTPException(status_code=resp.status_code, detail=resp.text)
@@ -255,11 +387,21 @@ async def upload_batch(
     else:
         ing_mod, _, _, _ = _get_embedded_modules()
         try:
-            ingestion = ing_mod.ingest_bytes(fname, raw, course_code=course_code, class_code=class_code)
+            ingestion = ing_mod.ingest_bytes(
+                fname,
+                raw,
+                course_code=req_code or None,
+                class_code=class_code,
+                custom_preset=parsed_custom_preset,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    return await _run_pipeline_and_persist(ingestion, user)
+    return await _run_pipeline_and_persist(
+        ingestion,
+        user,
+        force_upsert_preset=(parsed_custom_preset is not None),
+    )
 
 
 @app.post("/api/v1/batches/demo/{course_code}")
@@ -365,6 +507,71 @@ async def reconcile_student(
     return decision
 
 
+@app.post("/api/v1/batches/{batch_id}/recalculate")
+async def recalculate_batch_endpoint(
+    batch_id: int,
+    payload: Optional[dict[str, Any]] = Body(default=None),
+    user: UserDTO = Depends(get_current_user),
+):
+    detail = get_batch_detail(batch_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
+    course_code = str(detail["course_code"]).upper()
+    assert_course_access(user, course_code)
+
+    if payload:
+        try:
+            preset_obj = CoursePreset.model_validate(payload)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Preset không hợp lệ: {exc}")
+        active_preset = upsert_course_preset(
+            preset_obj.model_copy(update={"code": course_code}),
+            owner_username=user.username,
+            is_custom=(course_code not in BUILTIN_LOCKED_COURSES),
+        )
+    else:
+        active_preset = get_course_preset(course_code)
+
+    parsed_students = [
+        ParsedStudentRecord(
+            row_no=int(s.get("row_no", idx + 1)),
+            student_id=str(s["student_id"]),
+            last_name=str(s.get("last_name", "")),
+            first_name=str(s.get("first_name", "")),
+            class_name=str(s.get("class_name", "")),
+            raw_scores=dict(s.get("raw_scores") or {}),
+            source_cells=dict(s.get("source_cells") or {}),
+            absent_fields=list(s.get("absent_fields") or []),
+            is_absent=bool(s.get("is_absent", False)),
+            excel_qt=s.get("excel_qt"),
+            excel_ck=s.get("excel_ck"),
+            excel_total=s.get("excel_total"),
+        )
+        for idx, s in enumerate(detail.get("students", []))
+    ]
+    students_calc, summary = await _run_calculation_service(
+        course_code,
+        parsed_students,
+        preset=active_preset,
+    )
+    has_disc = any(s["has_discrepancy"] for s in students_calc)
+    if detail.get("errors"):
+        status_str = "draft"
+    elif has_disc:
+        status_str = "reconciling"
+    else:
+        status_str = "calculated"
+
+    updated = replace_batch_recalculation(
+        batch_id=batch_id,
+        summary=summary,
+        students=students_calc,
+        status=status_str,
+    )
+    await _publish_event("batch_recalculated", {"batch_id": batch_id, "course_code": course_code})
+    return updated
+
+
 @app.post("/api/v1/batches/{batch_id}/finalize")
 async def finalize_batch_endpoint(
     batch_id: int,
@@ -396,6 +603,8 @@ async def export_batch(
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
     assert_course_access(user, detail["course_code"])
+    detail = dict(detail)
+    detail["course_preset"] = get_course_preset(detail["course_code"]).model_dump()
 
     if _service_mode() == "distributed":
         urls = _service_urls()

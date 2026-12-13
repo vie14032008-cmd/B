@@ -165,3 +165,25 @@ Following a full adversarial cross-stack audit before pushing to `origin/main`, 
    - **Django Core (`manage.py test outcomes -v 2`)**: `Ran 7 tests in 46.157s — OK`.
    - **Web WDS (`tsc && vite build`)**: `0` errors (`vite v5.4.21`, `7173 modules transformed` in `48.50s`).
    - **Flutter Mobile (`flutter analyze` + `flutter test`)**: `No issues found! (ran in 73.0s)` + `9/9 tests passed` (`00:08 +9`).
+
+---
+
+## Universal Zero-Template Auto-Discovery Verification (2026-12-13)
+
+Post-upgrade verification after implementing the **Universal Zero-Template QT06 Auto-Discovery Engine** (`universal_inferrer.py`, Dynamic Course SQLite Registry, `/api/v1/courses/infer`, `/api/v1/batches/{id}/recalculate`, Web WDS **Universal Auto-Infer Wizard**, and Flutter dynamic course DTO round-trip):
+
+1. **Full Microservices Pytest Suite (`tests/test_e2e_all_courses.py` + `tests/test_universal_any_course.py`)**:
+   - Command: `D:\1.Cong_Viec\thi\Gotalent\B\.venv\Scripts\pytest.exe -v D:\1.Cong_Viec\thi\Gotalent\B\tests`
+   - Result: **`13 passed, 1 warning in 11.63s`** (all 7 golden real-dataset tests + all 6 adversarial unseen-course tests):
+     - `SE2026` (`40/60`, 5 CLOs, formula-swap `FORMULA_ANOMALY`, `AUTO` upload, dynamic `/api/v1/courses` persistence, 5-CLO `BM06`/`BM04`/`BM05ab`/`Tinh_diem_CLO`/DOCX clean exports)
+     - Rule Edit & Recalculate (`PUT /api/v1/courses/SE2026` + `POST /api/v1/batches/{id}/recalculate` empty-body DB reload and inline preset override)
+     - `AI3010` (ZIP with `"Rubric QT"` / `"Rubric CK"` sheets + DOCX syllabus — correctly detected as `AI3010`, not misclassified as `CMP6086`)
+     - `DB2044` (additive CK scoring + `'V'` absent handling)
+     - `LAB109` (`100% QT`, `has_ck=False`, formula-only weights `0.3/0.7`, 2 CLOs)
+     - `NET401` custom-course RBAC owner isolation (`200` owner/admin, `403` cross-lecturer & locked courses)
+2. **Django Core (`Project/manage.py test outcomes -v 2`)**:
+   - Result: **`Ran 7 tests in 39.786s — OK`** (`System check identified no issues (0 silenced)`).
+3. **Web WDS (`frontend-web/`: `npx tsc --noEmit` + `npm run build`)**:
+   - Result: Exit code `0`, `vite v5.4.21` built `7173 modules transformed` in `17.68s` (`dist/assets/index-DaZiXugE.css` `1,235.74 kB`, `dist/assets/index-BDl_rTOs.js` `784.26 kB`).
+4. **Flutter Mobile (`mobile-flutter/`: `flutter analyze` + `flutter test`)**:
+   - Result: `No issues found! (ran in 3.9s)` and **`10 / 10` tests passed** (`00:03 +10: All tests passed!`, including `CourseConfig.fromJson` & `toBackendJson` round-trip for unseen 5-CLO `SE2026`).

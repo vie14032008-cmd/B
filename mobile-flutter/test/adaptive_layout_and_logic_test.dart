@@ -9,6 +9,7 @@ import 'package:qt06_clo_mobile/data/repositories/batch_repository.dart';
 import 'package:qt06_clo_mobile/data/services/api_gateway_service.dart';
 import 'package:qt06_clo_mobile/data/services/offline_demo_service.dart';
 import 'package:qt06_clo_mobile/domain/models/batch_detail.dart';
+import 'package:qt06_clo_mobile/domain/models/course_config.dart';
 import 'package:qt06_clo_mobile/main.dart';
 
 void main() {
@@ -369,4 +370,69 @@ void main() {
       );
     });
   });
+
+  test(
+    'CourseConfig.fromJson and toBackendJson serialize unseen 5-CLO SE2026 accurately',
+    () {
+      final cfg = CourseConfig.fromJson({
+        'code': 'SE2026',
+        'name': 'Software Engineering Capstone',
+        'version': '2026.2',
+        'qt_weight': 0.4,
+        'ck_weight': 0.6,
+        'rounding_mode': 'round_0.1',
+        'individual_threshold': 0.6,
+        'class_threshold': 0.7,
+        'clos': List.generate(
+          5,
+          (i) => {
+            'code': 'CLO${i + 1}',
+            'weight': 0.2,
+            'max_point': 10.0,
+            'description': 'CLO ${i + 1} outcome',
+            'plo': 'PLO1',
+            'pi': 'PI1.${i + 1}',
+          },
+        ),
+        'criteria': [
+          {
+            'key': 'QT1',
+            'label': 'Lab Practice',
+            'component': 'QT',
+            'weight_hp': 0.2,
+            'clo_splits': {'CLO1': 0.5, 'CLO2': 0.5},
+          },
+          {
+            'key': 'QT2',
+            'label': 'Midterm Sprint',
+            'component': 'QT',
+            'weight_hp': 0.2,
+            'clo_splits': {'CLO3': 1.0},
+          },
+          {
+            'key': 'CK',
+            'label': 'Final Exam',
+            'component': 'CK',
+            'weight_hp': 0.6,
+            'clo_splits': {'CLO4': 0.5, 'CLO5': 0.5},
+          },
+        ],
+        'notes': ['Auto-discovered 5 CLOs'],
+      });
+
+      expect(cfg.cloCount, 5);
+      final backend = cfg.toBackendJson();
+      expect(backend['code'], 'SE2026');
+      expect(backend['name'], 'Software Engineering Capstone');
+      expect(backend['qt_weight'], 0.4);
+      expect(backend['ck_weight'], 0.6);
+      final criteria = backend['criteria'] as List<dynamic>;
+      expect(criteria.length, 3);
+      expect((criteria[0] as Map<String, dynamic>)['weight_in_component'], 0.5);
+      expect((criteria[2] as Map<String, dynamic>)['weight_in_component'], 1.0);
+      final clos = backend['clos'] as List<dynamic>;
+      expect(clos.length, 5);
+      expect((clos[0] as Map<String, dynamic>)['description'], 'CLO 1 outcome');
+    },
+  );
 }

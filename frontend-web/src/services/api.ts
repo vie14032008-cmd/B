@@ -4,8 +4,79 @@ import type {
   BatchDetailDTO,
   BatchListItemDTO,
   CourseCode,
+  CourseInferResponse,
   CoursePreset,
 } from "../types/qt06";
+
+function normalizeCoursePreset(raw: Record<string, unknown>): CoursePreset {
+  const code = String(raw.code ?? raw.course_code ?? "CUSTOM").toUpperCase();
+  return {
+    code,
+    name: String(raw.name ?? raw.course_name ?? code),
+    english_name: raw.english_name ? String(raw.english_name) : undefined,
+    credits: raw.credits ? String(raw.credits) : undefined,
+    total_hours: raw.total_hours ? String(raw.total_hours) : undefined,
+    version: String(raw.version ?? "1.0"),
+    qt_weight: Number(raw.qt_weight ?? 0.4),
+    ck_weight: Number(raw.ck_weight ?? 0.6),
+    has_ck: raw.has_ck !== undefined ? Boolean(raw.has_ck) : Number(raw.ck_weight ?? 0.6) > 0,
+    rounding_mode: String(raw.rounding_mode ?? "round_0.1"),
+    individual_threshold: Number(raw.individual_threshold ?? 0.6),
+    class_threshold: Number(raw.class_threshold ?? 0.7),
+    criteria: Array.isArray(raw.criteria) ? (raw.criteria as CoursePreset["criteria"]) : [],
+    clos: Array.isArray(raw.clos) ? (raw.clos as CoursePreset["clos"]) : [],
+    plo_mappings: Array.isArray(raw.plo_mappings)
+      ? (raw.plo_mappings as CoursePreset["plo_mappings"])
+      : [],
+    notes: Array.isArray(raw.notes) ? raw.notes.map(String) : [],
+  };
+}
+
+function toBackendCoursePreset(preset: CoursePreset): Record<string, unknown> {
+  const qt = Number(preset.qt_weight ?? 0.5);
+  const ck = Number(preset.ck_weight ?? 0.5);
+  const criteria = (preset.criteria ?? []).map((cr) => {
+    const compWeight = cr.component === "CK" ? ck : qt;
+    const rawInComp = compWeight > 0 ? cr.weight_hp / compWeight : cr.weight_hp;
+    const clampedInComp = Math.min(1, Math.max(0, Number.isFinite(rawInComp) ? rawInComp : 0));
+    return {
+      key: cr.key,
+      label: cr.label,
+      component: cr.component,
+      weight_hp: cr.weight_hp,
+      weight_in_component: Number(clampedInComp.toFixed(6)),
+      max_raw: cr.max_raw ?? 10.0,
+      scoring_mode: cr.scoring_mode === "additive" ? "additive" : "weighted_10",
+      clo_splits: cr.clo_splits ?? {},
+    };
+  });
+  const clos = (preset.clos ?? []).map((cl) => ({
+    code: cl.code,
+    weight: cl.weight,
+    max_point: cl.max_point,
+    description: cl.description ?? "",
+    plo: cl.plo ?? "",
+    pi: cl.pi ?? "",
+  }));
+  return {
+    code: preset.code.trim().toUpperCase(),
+    name: preset.name,
+    english_name: preset.english_name ?? "",
+    credits: preset.credits ?? "3 TC",
+    total_hours: preset.total_hours ?? "45 tiết",
+    version: preset.version || "2026.1",
+    qt_weight: qt,
+    ck_weight: ck,
+    has_ck: preset.has_ck ?? ck > 0.001,
+    rounding_mode: preset.rounding_mode === "mround_0.5" ? "mround_0.5" : "round_0.1",
+    individual_threshold: preset.individual_threshold ?? 0.6,
+    class_threshold: preset.class_threshold ?? 0.7,
+    criteria,
+    clos,
+    plo_mappings: preset.plo_mappings ?? [],
+    notes: preset.notes ?? [],
+  };
+}
 import {
   OFFLINE_BATCH_LIST,
   OFFLINE_BATCH_MAP,
@@ -130,17 +201,75 @@ export class Qt06ApiClient {
 
   async getCourses(): Promise<ApiResult<CoursePreset[]>> {
     try {
-      const res = await this.request<CoursePreset[] | { courses: CoursePreset[] }>(
-        "/api/v1/courses"
-      );
-      const list = Array.isArray(res.json) ? res.json : res.json.courses ?? [];
-      return { data: list, metric: res.metric };
+      const res = await this.request<
+        Array<Record<string, unknown>> | { courses: Array<Record<string, unknown>> }
+      >("/api/v1/courses");
+      const rawList = Array.isArray(res.json) ? res.json : res.json.courses ?? [];
+      return { data: rawList.map(normalizeCoursePreset), metric: res.metric };
     } catch {
       return {
         data: OFFLINE_COURSES,
         metric: { processTimeMs: 0.8, roundTripMs: 1, offline: true },
       };
     }
+  }
+
+  async inferCourse(
+    file: File,
+    courseCode?: string,
+    classCode?: string
+  ): Promise<ApiResult<CourseInferResponse>> {
+    const form = new FormData();
+    form.append("file", file);
+    if (courseCode && courseCode.trim() && courseCode.trim().toUpperCase() !== "AUTO") {
+      form.append("course_code", courseCode.trim().toUpperCase());
+    }
+    if (classCode && classCode.trim()) {
+      form.append("class_code", classCode.trim());
+    }
+    const res = await this.request<
+      Omit<CourseInferResponse, "preset"> & {
+        preset: Record<string, unknown>;
+      }
+    >("/api/v1/courses/infer", {
+      method: "POST",
+      body: form,
+    });
+    return {
+      data: {
+        ...res.json,
+        preset: normalizeCoursePreset(res.json.preset),
+      },
+      metric: res.metric,
+    };
+  }
+
+  async saveCoursePreset(preset: CoursePreset): Promise<ApiResult<CoursePreset>> {
+    const code = preset.code.trim().toUpperCase();
+    const res = await this.request<Record<string, unknown>>(
+      `/api/v1/courses/${encodeURIComponent(code)}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toBackendCoursePreset(preset)),
+      }
+    );
+    return { data: normalizeCoursePreset(res.json), metric: res.metric };
+  }
+
+  async recalculateBatch(
+    batchId: number | string,
+    preset?: CoursePreset
+  ): Promise<ApiResult<BatchDetailDTO>> {
+    const res = await this.request<BatchDetailDTO>(
+      `/api/v1/batches/${batchId}/recalculate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: preset ? JSON.stringify(toBackendCoursePreset(preset)) : undefined,
+      }
+    );
+    return { data: res.json, metric: res.metric };
   }
 
   async getBatches(): Promise<ApiResult<BatchListItemDTO[]>> {
@@ -196,12 +325,20 @@ export class Qt06ApiClient {
   async uploadBatch(
     file: File,
     courseCode: string,
-    classCode: string
+    classCode: string,
+    customPreset?: CoursePreset
   ): Promise<ApiResult<BatchDetailDTO>> {
     const form = new FormData();
     form.append("file", file);
-    form.append("course_code", courseCode);
-    form.append("class_code", classCode);
+    if (courseCode && courseCode.trim() && courseCode.trim().toUpperCase() !== "AUTO") {
+      form.append("course_code", courseCode.trim().toUpperCase());
+    }
+    if (classCode && classCode.trim()) {
+      form.append("class_code", classCode.trim());
+    }
+    if (customPreset) {
+      form.append("custom_preset_json", JSON.stringify(toBackendCoursePreset(customPreset)));
+    }
     try {
       const res = await this.request<BatchDetailDTO>("/api/v1/batches/upload", {
         method: "POST",

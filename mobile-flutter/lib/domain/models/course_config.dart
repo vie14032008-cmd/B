@@ -33,6 +33,25 @@ class AssessmentCriterion {
       ),
     );
   }
+
+  Map<String, dynamic> toBackendJson({
+    double qtRatio = 0.5,
+    double ckRatio = 0.5,
+  }) {
+    final comp = phase == 'CK' ? ckRatio : qtRatio;
+    final rawInComp = comp > 0 ? (weight / comp) : weight;
+    final clampedInComp = rawInComp.clamp(0.0, 1.0).toDouble();
+    return {
+      'key': code,
+      'label': label,
+      'component': phase,
+      'weight_hp': weight,
+      'weight_in_component': double.parse(clampedInComp.toStringAsFixed(6)),
+      'max_raw': 10.0,
+      'scoring_mode': 'weighted_10',
+      'clo_splits': cloTargets,
+    };
+  }
 }
 
 /// Immutable CLO definition and PLO/PI mapping for a course.
@@ -64,6 +83,15 @@ class CloDefinition {
       piCode: json['pi_code']?.toString() ?? json['pi']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toBackendJson() => {
+        'code': cloCode,
+        'description': description,
+        'weight': weight,
+        'max_point': maxPoint,
+        'plo': ploCode,
+        'pi': piCode,
+      };
 }
 
 /// Immutable QT06 course configuration preset.
@@ -147,4 +175,22 @@ class CourseConfig {
       notes: notesText,
     );
   }
+
+  Map<String, dynamic> toBackendJson() => {
+        'code': courseCode,
+        'name': courseName,
+        'version': version,
+        'qt_weight': qtRatio,
+        'ck_weight': ckRatio,
+        'has_ck': ckRatio > 0.001,
+        'rounding_mode':
+            roundingMode == 'mround_0.5' ? 'mround_0.5' : 'round_0.1',
+        'individual_threshold': individualThreshold,
+        'class_threshold': classThreshold,
+        'clos': cloDefinitions.map((c) => c.toBackendJson()).toList(),
+        'criteria': criteria
+            .map((c) => c.toBackendJson(qtRatio: qtRatio, ckRatio: ckRatio))
+            .toList(),
+        'notes': notes.isEmpty ? <String>[] : <String>[notes],
+      };
 }

@@ -1,4 +1,4 @@
-export type CourseCode = "CMP6086" | "CMP1048" | "COS120" | "COS321";
+export type CourseCode = string;
 
 export type GradeLetter =
   | "A"
@@ -189,6 +189,19 @@ export interface AgentAskResponse {
   answer: string;
   tool_traces: AgentToolTrace[];
   data?: Record<string, unknown>;
+}
+
+export interface CourseInferResponse {
+  preset: CoursePreset;
+  detected_sheets: Array<
+    { name?: string; sheet?: string; role?: string; [key: string]: unknown } | string
+  >;
+  sample_students: Array<Record<string, unknown>>;
+  student_count: number;
+  anomalies: FormulaAnomaly[];
+  warnings: string[];
+  inference_notes: string[];
+  extracted_documents: ExtractedDocumentPreview[];
 }
 
 export interface TelemetryState {

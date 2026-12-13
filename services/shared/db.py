@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from services.shared.course_presets import COURSE_PRESETS
+from services.shared.schemas import CoursePreset
 
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "qt06_platform.db"
@@ -115,6 +116,13 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 decided_at TEXT NOT NULL,
                 UNIQUE(batch_id, student_id, field_name)
             );
+
+            CREATE TABLE IF NOT EXISTS course_meta (
+                code TEXT PRIMARY KEY,
+                owner_username TEXT NOT NULL DEFAULT 'admin',
+                is_custom INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL
+            );
             """
         )
 
@@ -132,6 +140,161 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 """,
                 (code, preset.name, preset.version, preset.model_dump_json(), now),
             )
+
+
+def upsert_course_preset(
+    preset: CoursePreset,
+    *,
+    owner_username: str = "admin",
+    is_custom: bool = True,
+    db_path: Optional[Path] = None,
+) -> CoursePreset:
+    init_db(db_path)
+    code = preset.code.strip().upper()
+    normalized = preset.model_copy(update={"code": code})
+    now = _now_iso()
+    with get_conn(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO courses (code, name, version, config_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(code) DO UPDATE SET
+                name = excluded.name,
+                version = excluded.version,
+                config_json = excluded.config_json,
+                updated_at = excluded.updated_at
+            """,
+            (code, normalized.name, normalized.version, normalized.model_dump_json(), now),
+        )
+        conn.execute(
+            """
+            INSERT INTO course_meta (code, owner_username, is_custom, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(code) DO UPDATE SET
+                owner_username = excluded.owner_username,
+                is_custom = excluded.is_custom,
+                updated_at = excluded.updated_at
+            """,
+            (code, owner_username, 1 if is_custom else 0, now),
+        )
+    return normalized
+
+
+def get_course_from_db(
+    course_code: str,
+    db_path: Optional[Path] = None,
+) -> Optional[CoursePreset]:
+    code = (course_code or "").strip().upper()
+    if not code:
+        return None
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        row = conn.execute("SELECT config_json FROM courses WHERE code = ?", (code,)).fetchone()
+        if row is None:
+            return None
+        return CoursePreset.model_validate_json(row["config_json"])
+
+
+def list_all_courses(db_path: Optional[Path] = None) -> list[CoursePreset]:
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT c.config_json, COALESCE(m.is_custom, 0) AS is_custom
+            FROM courses c
+            LEFT JOIN course_meta m ON m.code = c.code
+            ORDER BY is_custom ASC, c.code ASC
+            """
+        ).fetchall()
+        return [CoursePreset.model_validate_json(r["config_json"]) for r in rows]
+
+
+def is_custom_course_accessible(
+    course_code: str,
+    username: str,
+    db_path: Optional[Path] = None,
+) -> bool:
+    code = (course_code or "").strip().upper()
+    if code in COURSE_PRESETS:
+        return False
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        row = conn.execute("SELECT owner_username FROM course_meta WHERE code = ?", (code,)).fetchone()
+        if row is None:
+            # New unseen course code not yet persisted — allow lecturer to create/upload it
+            return True
+        return row["owner_username"] == username
+
+
+def list_custom_course_codes_for_user(
+    username: str,
+    db_path: Optional[Path] = None,
+) -> list[str]:
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        rows = conn.execute(
+            "SELECT code FROM course_meta WHERE owner_username = ?",
+            (username,),
+        ).fetchall()
+        return [r["code"] for r in rows]
+
+
+def replace_batch_recalculation(
+    *,
+    batch_id: int,
+    summary: dict[str, Any],
+    students: list[dict[str, Any]],
+    status: str,
+    db_path: Optional[Path] = None,
+) -> Optional[dict[str, Any]]:
+    init_db(db_path)
+    now = _now_iso()
+    with get_conn(db_path) as conn:
+        conn.execute("DELETE FROM student_scores WHERE batch_id = ?", (batch_id,))
+        for st in students:
+            conn.execute(
+                """
+                INSERT INTO student_scores (
+                    batch_id, row_no, student_id, last_name, first_name, class_name,
+                    raw_scores_json, source_cells_json, absent_fields_json, is_absent,
+                    excel_qt, excel_ck, excel_total,
+                    calc_qt_raw, calc_qt, calc_ck_raw, calc_ck,
+                    calc_total, calc_total_mround, letter_grade,
+                    clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    batch_id,
+                    st["row_no"],
+                    st["student_id"],
+                    st["last_name"],
+                    st["first_name"],
+                    st.get("class_name", ""),
+                    json.dumps(st.get("raw_scores", {}), ensure_ascii=False),
+                    json.dumps(st.get("source_cells", {}), ensure_ascii=False),
+                    json.dumps(st.get("absent_fields", []), ensure_ascii=False),
+                    1 if st.get("is_absent") else 0,
+                    st.get("excel_qt"),
+                    st.get("excel_ck"),
+                    st.get("excel_total"),
+                    st.get("calc_qt_raw"),
+                    st.get("calc_qt"),
+                    st.get("calc_ck_raw"),
+                    st.get("calc_ck"),
+                    st.get("calc_total"),
+                    st.get("calc_total_mround"),
+                    st.get("letter_grade", "F"),
+                    json.dumps(st.get("clo_scores", {}), ensure_ascii=False),
+                    json.dumps(st.get("clo_passed", {}), ensure_ascii=False),
+                    1 if st.get("has_discrepancy") else 0,
+                    json.dumps(st.get("discrepancy_fields", []), ensure_ascii=False),
+                ),
+            )
+        conn.execute(
+            "UPDATE batches SET summary_json = ?, status = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(summary, ensure_ascii=False), status, now, batch_id),
+        )
+    return get_batch_detail(batch_id, db_path=db_path)
 
 
 def create_batch(

@@ -9,7 +9,7 @@ from typing import Optional
 
 from doc_parser import parse_docx_bytes, parse_pdf_bytes, parse_txt_bytes
 from excel_parser import parse_excel_bytes
-from services.shared.schemas import FormulaAnomaly, IngestionResult
+from services.shared.schemas import CoursePreset, FormulaAnomaly, IngestionResult
 
 
 def parse_zip_bundle(
@@ -18,6 +18,7 @@ def parse_zip_bundle(
     *,
     course_code: Optional[str] = None,
     class_code: Optional[str] = None,
+    custom_preset: Optional[CoursePreset] = None,
 ) -> IngestionResult:
     extracted_docs: list[dict] = []
     excel_candidates: list[tuple[str, bytes]] = []
@@ -48,10 +49,24 @@ def parse_zip_bundle(
             errors=[f"Không tìm thấy tệp bảng điểm .xlsx trong gói '{filename}'."],
         )
 
-    # Prefer Rubric / QT / Mẫu_bảng_điểm over secondary workbooks
-    excel_candidates.sort(key=lambda item: (0 if ("rubric" in item[0].lower() or "cos" in item[0].lower()) else 1, len(item[0])))
+    # Prefer Rubric / QT / Mẫu_bảng_điểm / Bảng điểm over secondary workbooks
+    excel_candidates.sort(
+        key=lambda item: (
+            0
+            if any(k in item[0].lower() for k in ("rubric", "cos", "bang", "bảng", "diem", "điểm", "qt"))
+            else 1,
+            len(item[0]),
+        )
+    )
     xlsx_name, xlsx_bytes = excel_candidates[0]
-    result = parse_excel_bytes(xlsx_name, xlsx_bytes, course_code=course_code, class_code=class_code)
+    result = parse_excel_bytes(
+        xlsx_name,
+        xlsx_bytes,
+        course_code=course_code,
+        class_code=class_code,
+        extracted_docs=extracted_docs,
+        custom_preset=custom_preset,
+    )
     result.source_filename = filename
     result.source_format = "zip"
     result.extracted_documents = extracted_docs

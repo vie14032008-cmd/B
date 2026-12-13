@@ -339,6 +339,53 @@ class BatchRepository extends ChangeNotifier {
     return finalized;
   }
 
+  /// Persists or updates a dynamic course preset on Gateway and refreshes course list.
+  Future<CourseConfig> saveCoursePreset(CourseConfig config) async {
+    final idx = _courses.indexWhere((c) => c.courseCode == config.courseCode);
+    if (idx >= 0) {
+      _courses[idx] = config;
+    } else {
+      _courses.add(config);
+    }
+
+    var saved = config;
+    if (_useLiveGateway) {
+      try {
+        await _ensureAuthenticated();
+        final res = await _api.saveCoursePreset(config);
+        _recordMetrics(res);
+        saved = res.data;
+        await getCourses();
+      } catch (_) {
+        _lastGatewayNotice = 'Đã lưu cấu hình môn cục bộ (Gateway tạm offline)';
+      }
+    }
+    notifyListeners();
+    return saved;
+  }
+
+  /// Re-computes an existing batch against updated course CLO/weight rules.
+  Future<BatchDetail> recalculateBatch(
+    String batchId, {
+    CourseConfig? preset,
+  }) async {
+    var current = _batchCache[batchId] ?? _offline.getDemoBatch('CMP6086');
+    if (_useLiveGateway) {
+      try {
+        await _ensureAuthenticated();
+        final res = await _api.recalculateBatch(batchId, preset: preset);
+        _recordMetrics(res);
+        current = res.data;
+        _batchCache[current.batchId] = current;
+        _batchCache[current.courseCode] = current;
+      } catch (_) {
+        _lastGatewayNotice = 'Không thể tính lại từ xa (Gateway tạm offline)';
+      }
+    }
+    notifyListeners();
+    return current;
+  }
+
   /// Queries QT06 AI Auditor (Live Gateway -> fallback to deterministic local auditor).
   Future<AgentMessage> askAgent({
     required String question,

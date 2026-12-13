@@ -174,8 +174,11 @@ export const App: React.FC = () => {
       }));
     };
 
+    sse.addEventListener("batch_created", handleNamedEvent);
     sse.addEventListener("batch_updated", handleNamedEvent);
+    sse.addEventListener("batch_recalculated", handleNamedEvent);
     sse.addEventListener("batch_finalized", handleNamedEvent);
+    sse.addEventListener("course_saved", handleNamedEvent);
     sse.addEventListener("heartbeat", handleNamedEvent);
 
     sse.onerror = () => {
@@ -253,18 +256,79 @@ export const App: React.FC = () => {
       const res = await apiClient.uploadBatch(file, courseCode, classCode);
       applyMetric(res.metric);
       setActiveBatch(res.data);
-      const bRes = await apiClient.getBatches();
+      setSelectedCourseCode(res.data.course_code);
+      const [cRes, bRes] = await Promise.all([
+        apiClient.getCourses(),
+        apiClient.getBatches(),
+      ]);
+      applyMetric(cRes.metric);
       applyMetric(bRes.metric);
+      if (cRes.data.length > 0) setCourses(cRes.data);
       setBatches(bRes.data);
       setActiveTabId(3);
       setBanner({
         skin: res.metric.offline ? "warning" : "success",
-        text: `Đã xử lý tệp ${file.name} cho ${courseCode} (${res.data.student_count} sinh viên).`,
+        text: `Đã xử lý tệp ${file.name} cho ${res.data.course_code} (${res.data.student_count} sinh viên).`,
       });
     } catch (err) {
       setBanner({
         skin: "danger",
         text: `Nạp tệp thất bại: ${err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"}`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInferCourse = async (
+    file: File,
+    courseCode: string,
+    classCode: string
+  ) => {
+    setBusy(true);
+    try {
+      const res = await apiClient.inferCourse(file, courseCode, classCode);
+      applyMetric(res.metric);
+      return res.data;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUploadWithPreset = async (
+    file: File,
+    preset: (typeof courses)[number],
+    classCode: string
+  ) => {
+    setBusy(true);
+    try {
+      try {
+        const saveRes = await apiClient.saveCoursePreset(preset);
+        applyMetric(saveRes.metric);
+      } catch {
+        // Fallback: uploadBatch also transmits custom_preset_json and upserts in Gateway
+      }
+      const res = await apiClient.uploadBatch(file, preset.code, classCode, preset);
+      applyMetric(res.metric);
+      setActiveBatch(res.data);
+      setSelectedCourseCode(res.data.course_code);
+      const [cRes, bRes] = await Promise.all([
+        apiClient.getCourses(),
+        apiClient.getBatches(),
+      ]);
+      applyMetric(cRes.metric);
+      applyMetric(bRes.metric);
+      if (cRes.data.length > 0) setCourses(cRes.data);
+      setBatches(bRes.data);
+      setActiveTabId(3);
+      setBanner({
+        skin: "success",
+        text: `Đã lưu quy tắc ${preset.code} và tính CLO thành công (${res.data.student_count} sinh viên).`,
+      });
+    } catch (err) {
+      setBanner({
+        skin: "danger",
+        text: `Lưu quy tắc & nạp tệp thất bại: ${err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"}`,
       });
     } finally {
       setBusy(false);
@@ -450,6 +514,8 @@ export const App: React.FC = () => {
                 busy={busy}
                 onLogin={handleLogin}
                 onUploadFile={handleUploadFile}
+                onInferCourse={handleInferCourse}
+                onUploadWithPreset={handleUploadWithPreset}
                 onTriggerDemo={handleTriggerDemo}
                 onOpenBatch={handleOpenBatch}
               />

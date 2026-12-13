@@ -134,3 +134,17 @@ Mọi sai sót dưới đây đều được xác minh trực tiếp trên các 
 | **Quy tắc làm tròn** | `QT, CK`: `MROUND(..., 0.5)`; `BM05a HP`: `ROUND((QT+CK)/2, 1)`; `TongHop_CLO HP`: `MROUND(..., 0.5)` | `QT, CK`: `MROUND(..., 0.5)`; `HP`: `ROUND((QT+CK)/2, 1)` | `QT`: `MROUND(E*0.4+F*0.3+G*0.3, 0.5)`; `CK`: `SUM(Bài 1..4)`; `HP`: `ROUND((QT+CK)/2, 1)` | `QT = MROUND(E*0.3 + L, 0.5)` (với `L` là tổng trọng số `70%` của 6 buổi TH) |
 | **Dữ liệu thực tế `data_GV`** | **10 SV** (`Input_CMP6086` + Golden `CMP6086_BM_QT06_TinhCLO`), tách Họ và Tên | **29 SV** (`CMP1048_Tinh diem CLO`), Họ và tên gộp 1 cột, **1 SV `'V'`** (`2386400030`) | **51 SV** (`(2026) COS120-QT - LT CTDL &GT 25DTHB3.xlsx`), 6 sheet | **25 SV** (`(2026) COS321-TH CTDL&GT_25DTHD1.xlsx`), **4 SV `'V'`** (`1911061715`, `25800600980`, `25800600743`, `2280603595`) |
 | **Bất thường đặc trưng đã phát hiện** | Làm tròn kép `8.8` vs `9.0` (`Lệch -0.25` tại SV `26806400002`); `9.17` vs `9.5` (`Lệch -0.33` tại `26806400004`) | `AT` (15%) ngoài 4 CLO; `PRE_TC1` tách đôi CLO2 & CLO4; dòng 23 vắng `'V'` toàn phần | Sheet `Điểm thi CK` copy-paste header `BẢNG ĐIỂM QUÁ TRÌNH` & `Lớp: 25DTH`; `Bài 1..4` không tách ý nhỏ; DCCT ghi nhầm `PLO3` cho `PI2.3` | Công thức `L10` tráo trọng số `I10*0.15 + J10*0.1` ngược với header `I8=10%, J8=15%`; chỉ có 3 CLO; 4 dòng `'V'` |
+
+---
+
+## 5. Kiến trúc Zero-Template Universal Schema Auto-Discovery (Cho Mọi Môn Học Bất Kỳ)
+
+Để giải quyết dứt điểm bài toán khi giảng viên đưa vào một môn học hoàn toàn mới (khác mã môn, khác số cột điểm, khác số lượng `CLO` từ `2..6+`, khác tỷ trọng `QT/CK` như `40/60`, `30/70`, `50/50` hoặc `100% QT`) mà không cần lập trình viên hay giảng viên tạo/lưu mẫu từ trước:
+
+1. **Tự động Suy luận Cấu trúc Đa tầng (`universal_inferrer.py`)**:
+   - **Ưu tiên 1 — Tài liệu Đề cương / Rubric PDF & Word (`doc_parser.py`)**: Trích xuất mã/tên học phần, tỷ trọng `QT/CK`, danh sách `CLO1..CLOn` và ánh xạ `PLO/PI` từ `.pdf`/`.docx`/`.txt` trong gói `.zip`.
+   - **Ưu tiên 2 — Ngữ nghĩa Tiêu đề Bảng điểm Excel**: Phân loại vai trò sheet (`QT`, `CK`, `COMBINED`), định vị động hàng tiêu đề & cột MSSV/Họ tên, nhận diện `%` trọng số tiêu đề và chế độ cộng gộp điểm thành phần (`additive`, ví dụ `(3.0đ)` + `=SUM(...)`).
+   - **Ưu tiên 3 — Suy luận ngược Công thức Excel (`data_only=False`)**: Mở rộng tuyến tính công thức ở cột Tổng để trích xuất hệ số thực nhân (`=D3*0.3+E3*0.7`) khi tiêu đề không ghi `%`, đồng thời kích hoạt `FORMULA_ANOMALY` nếu tiêu đề `%` mâu thuẫn với công thức Excel.
+2. **Dynamic Course Registry & Recalculate Pipeline (`course_meta` SQLite + API Gateway)**:
+   - Quy tắc suy luận tự động được lưu động vào SQLite (`POST/PUT /api/v1/courses`), hỗ trợ xem trước & chỉnh sửa trực quan qua **Universal Auto-Infer Wizard** (Web WDS) và tính toán lại tức thì (`POST /api/v1/batches/{batch_id}/recalculate`) với độ chính xác `Decimal` (`ROUND_HALF_UP`).
+   - Toàn bộ Exporters (`BM04`, `BM05a,b`, `BM06`, `TinhDiemCLO`, DOCX) tự co giãn theo `N` CLO và `qt_weight/ck_weight` động, giữ nguyên 100% độ chuẩn Golden trên `CMP6086`, `CMP1048`, `COS120` và `COS321`.

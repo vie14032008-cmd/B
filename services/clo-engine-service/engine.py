@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional
 
-from services.shared.course_presets import get_course_preset
+from services.shared.course_presets import get_course_preset, resolve_course_preset
 from services.shared.schemas import (
     BatchSummaryDTO,
     CalculatedStudentDTO,
@@ -87,7 +87,9 @@ def calculate_student(
     if preset.has_ck and ck_criteria:
         ck_raw = _compute_component_raw(ck_criteria, record.raw_scores)
         calc_ck = mround_half_step(ck_raw, Decimal("0.5"))
-        avg = (calc_qt + calc_ck) / Decimal("2")
+        qt_w = Decimal(str(preset.qt_weight))
+        ck_w = Decimal(str(preset.ck_weight))
+        avg = calc_qt * qt_w + calc_ck * ck_w
         calc_total = round_one_decimal(avg)
         calc_total_mround = mround_half_step(avg, Decimal("0.5"))
     else:
@@ -182,9 +184,10 @@ def calculate_student(
 def calculate_batch(
     course_code: str,
     records: list[ParsedStudentRecord],
+    preset: Optional[CoursePreset] = None,
 ) -> tuple[list[CalculatedStudentDTO], BatchSummaryDTO]:
-    preset = get_course_preset(course_code)
-    calculated = [calculate_student(preset, r) for r in records]
+    resolved_preset = resolve_course_preset(course_code, preset)
+    calculated = [calculate_student(resolved_preset, r) for r in records]
     total_students = len(calculated)
 
     grade_order = ["F", "F+", "D", "D+", "C", "C+", "B", "B+", "A"]
@@ -192,9 +195,9 @@ def calculate_batch(
     for st in calculated:
         grade_dist[st.letter_grade] = grade_dist.get(st.letter_grade, 0) + 1
 
-    cls_thresh = Decimal(str(preset.class_threshold))
+    cls_thresh = Decimal(str(resolved_preset.class_threshold))
     clos_summary: dict[str, CloSummaryItem] = {}
-    for clo in preset.clos:
+    for clo in resolved_preset.clos:
         passed_count = sum(1 for st in calculated if st.clo_passed.get(clo.code))
         rate = Decimal(passed_count) / Decimal(total_students) if total_students > 0 else Decimal("0")
         rate_4 = float(quantize_4(rate))
@@ -203,7 +206,7 @@ def calculate_batch(
         clos_summary[clo.code] = CloSummaryItem(
             clo_code=clo.code,
             max_point=clo.max_point,
-            threshold_point=round(clo.max_point * preset.individual_threshold, 2),
+            threshold_point=round(clo.max_point * resolved_preset.individual_threshold, 2),
             passed=passed_count,
             sample_size=total_students,
             rate=rate_4,
@@ -227,9 +230,13 @@ def calculate_batch(
     return calculated, summary
 
 
-def recalculate_raw_dict(course_code: str, students: list[dict[str, Any]]) -> BatchSummaryDTO:
+def recalculate_raw_dict(
+    course_code: str,
+    students: list[dict[str, Any]],
+    preset: Optional[CoursePreset] = None,
+) -> BatchSummaryDTO:
     """Recompute summary DTO from persisted student dicts."""
-    preset = get_course_preset(course_code)
+    resolved = resolve_course_preset(course_code, preset)
     total_students = len(students)
     grade_order = ["F", "F+", "D", "D+", "C", "C+", "B", "B+", "A"]
     grade_dist = {g: 0 for g in grade_order}
@@ -237,9 +244,9 @@ def recalculate_raw_dict(course_code: str, students: list[dict[str, Any]]) -> Ba
         lg = st.get("letter_grade", "F")
         grade_dist[lg] = grade_dist.get(lg, 0) + 1
 
-    cls_thresh = Decimal(str(preset.class_threshold))
+    cls_thresh = Decimal(str(resolved.class_threshold))
     clos_summary: dict[str, CloSummaryItem] = {}
-    for clo in preset.clos:
+    for clo in resolved.clos:
         passed_count = sum(1 for st in students if st.get("clo_passed", {}).get(clo.code))
         rate = Decimal(passed_count) / Decimal(total_students) if total_students > 0 else Decimal("0")
         rate_4 = float(quantize_4(rate))
@@ -247,7 +254,7 @@ def recalculate_raw_dict(course_code: str, students: list[dict[str, Any]]) -> Ba
         clos_summary[clo.code] = CloSummaryItem(
             clo_code=clo.code,
             max_point=clo.max_point,
-            threshold_point=round(clo.max_point * preset.individual_threshold, 2),
+            threshold_point=round(clo.max_point * resolved.individual_threshold, 2),
             passed=passed_count,
             sample_size=total_students,
             rate=rate_4,

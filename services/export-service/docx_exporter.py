@@ -8,12 +8,12 @@ from typing import Any
 import docx
 from docx.shared import Pt
 
-from services.shared.course_presets import get_course_preset
+from services.shared.course_presets import resolve_course_preset
 
 
 def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
     """Generate Sổ theo dõi kiểm tra đánh giá (.docx)."""
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
     doc = docx.Document()
 
@@ -94,7 +94,7 @@ def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
 
 def export_rubric_docx(batch: dict[str, Any]) -> bytes:
     """Generate Rubric đánh giá học phần (.docx)."""
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     doc = docx.Document()
 
     h = doc.add_heading("RUBRIC ĐÁNH GIÁ HỌC PHẦN", level=1)

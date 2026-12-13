@@ -281,6 +281,36 @@ class ApiGatewayService {
     return _postJson('/api/v1/batches/$batchId/finalize', const {});
   }
 
+  Future<ApiCallResult<CourseConfig>> saveCoursePreset(
+    CourseConfig config,
+  ) async {
+    final res = await _postJson('/api/v1/courses', config.toBackendJson());
+    return ApiCallResult(
+      data: CourseConfig.fromJson(res.data),
+      processTimeMs: res.processTimeMs,
+      roundTripMs: res.roundTripMs,
+      jsonParseMs: res.jsonParseMs,
+      cacheHit304: res.cacheHit304,
+    );
+  }
+
+  Future<ApiCallResult<BatchDetail>> recalculateBatch(
+    String batchId, {
+    CourseConfig? preset,
+  }) async {
+    final res = await _postJson(
+      '/api/v1/batches/$batchId/recalculate',
+      preset != null ? preset.toBackendJson() : const {},
+    );
+    return ApiCallResult(
+      data: BatchDetail.fromJson(res.data),
+      processTimeMs: res.processTimeMs,
+      roundTripMs: res.roundTripMs,
+      jsonParseMs: res.jsonParseMs,
+      cacheHit304: res.cacheHit304,
+    );
+  }
+
   Future<ApiCallResult<AgentMessage>> askAgent({
     required String question,
     String? batchId,

@@ -103,11 +103,23 @@ def get_current_user(
     return decode_token(credentials.credentials)
 
 
+BUILTIN_LOCKED_COURSES = {"CMP6086", "CMP1048", "COS120", "COS120_CHECKLIST", "COS321"}
+
+
 def assert_course_access(user: UserDTO, course_code: str) -> None:
     if user.role == "admin":
         return
-    if course_code.upper() not in [c.upper() for c in user.allowed_courses]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Tài khoản '{user.username}' không có quyền truy cập học phần '{course_code}'.",
-        )
+    code = course_code.strip().upper()
+    if not code or code == "AUTO":
+        return
+    if code in [c.upper() for c in user.allowed_courses]:
+        return
+    if code not in BUILTIN_LOCKED_COURSES:
+        from services.shared.db import is_custom_course_accessible
+
+        if is_custom_course_accessible(code, user.username):
+            return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"Tài khoản '{user.username}' không có quyền truy cập học phần '{course_code}'.",
+    )

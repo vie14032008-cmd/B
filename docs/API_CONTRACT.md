@@ -88,11 +88,13 @@ Kiểm tra trạng thái Gateway, chế độ vận hành (`embedded` / `distrib
 
 ---
 
-### 2.3. `GET /api/v1/courses`
-Lấy danh sách cấu hình chuẩn đầu ra (`CoursePreset`) của các học phần hỗ trợ (`CMP6086`, `CMP1048`, `COS120`, `COS321`).
+### 2.3. `GET /api/v1/courses` & `POST/PUT /api/v1/courses` & `POST /api/v1/courses/infer`
+- **`GET /api/v1/courses`**: Trả về danh sách cấu hình chuẩn đầu ra (`CoursePreset`) gồm cả 4 học phần built-in (`CMP6086`, `CMP1048`, `COS120`, `COS321`) và mọi học phần tùy chỉnh đã lưu động trong SQLite (`course_meta`).
+- **`POST /api/v1/courses` & `PUT /api/v1/courses/{course_code}`**: Tạo mới hoặc cập nhật quy tắc học phần động (`CoursePreset`: tỷ trọng `qt_weight/ck_weight`, `rounding_mode`, `criteria`, `clos`, `plo_mappings`). RBAC kiểm tra quyền sở hữu môn (`admin` hoặc chủ sở hữu môn tùy chỉnh).
+- **`POST /api/v1/courses/infer`**: **Universal Zero-Template Schema Auto-Discovery** — Nhận tệp `.xlsx` hoặc `.zip` bất kỳ (`file`, tùy chọn `course_code`, `class_code`), tự động suy luận vai trò sheet (`QT`/`CK`/`COMBINED`), cột điểm, trọng số `%` từ tiêu đề hoặc công thức Excel, chế độ `weighted_10`/`additive`, `CLO1..CLOn`, thông tin từ PDF/DOCX và cảnh báo `FORMULA_ANOMALY`; trả về `CourseInferResponse`.
 
-- **Auth**: Tùy chọn (nếu có token có thể lọc/đánh dấu môn được phép; mặc định trả đủ cấu hình chuẩn để hiển thị Showcase & Workspace).
-- **Response `200 OK`**: Mảng `list[CoursePreset]`:
+- **Auth**: `GET /api/v1/courses` tùy chọn; `POST`/`PUT` và `POST /infer` bắt buộc `Bearer`.
+- **Response `200 OK` (`GET /api/v1/courses`)**: Mảng `list[CoursePreset]`:
 ```json
 [
   {
@@ -176,8 +178,9 @@ Tải lên tệp điểm `.xlsx` hoặc gói `.zip` (`Input_*.zip`), chạy `ing
 - **Content-Type**: `multipart/form-data`
 - **Form Fields**:
   - `file`: Binary `.xlsx` hoặc `.zip` (bắt buộc).
-  - `course_code`: `"CMP6086" | "CMP1048" | "COS120" | "COS321"` (bắt buộc).
+  - `course_code`: Mã học phần built-in, mã tùy chỉnh, hoặc `"AUTO"` / bỏ trống để kích hoạt tự nhận diện **Zero-Template** (tùy chọn).
   - `class_code`: Chuỗi mã lớp (tùy chọn, ví dụ `"26DKHA1"`, `"25DTHB3"`, `"25DTHD1"`).
+  - `custom_preset_json`: Chuỗi JSON `CoursePreset` tùy chỉnh từ Wizard (tùy chọn — tự động lưu vào DB và áp dụng tính CLO).
   - `group_code`: Nhóm (mặc định `"01"`).
   - `academic_year`: Năm học (mặc định `"2026-2027"`).
   - `semester`: Học kỳ (mặc định `"1A"`).
@@ -379,6 +382,15 @@ Gửi câu hỏi kiểm toán tới Trợ lý AI QT06 (`agent-service` + `eve-ag
   }
 }
 ```
+
+---
+
+### 2.13. `POST /api/v1/batches/{batch_id}/recalculate`
+Tính toán lại toàn bộ bảng điểm CLO/QT/CK/HP của batch hiện có từ bảng điểm raw đã lưu (sau khi giảng viên chỉnh sửa quy tắc môn học hoặc gửi kèm `CoursePreset` JSON tùy chỉnh trong body).
+
+- **Auth**: Bắt buộc (`Bearer`) + kiểm tra quyền sở hữu/môn (`NFR01`).
+- **Request Body**: `{}` (dùng quy tắc mới nhất của môn trong DB) hoặc JSON `CoursePreset` đầy đủ để lưu & áp dụng tức thì.
+- **Response `200 OK`**: `BatchDetailDTO` đã cập nhật.
 
 ---
 

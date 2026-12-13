@@ -98,6 +98,20 @@ class IngestionResult(BaseModel):
     anomalies: list[FormulaAnomaly] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    inferred_preset: Optional[CoursePreset] = None
+    auto_inferred: bool = False
+    inference_notes: list[str] = Field(default_factory=list)
+
+
+class CourseInferResponse(BaseModel):
+    preset: CoursePreset
+    detected_sheets: list[dict[str, Any]] = Field(default_factory=list)
+    sample_students: list[ParsedStudentRecord] = Field(default_factory=list)
+    student_count: int = 0
+    anomalies: list[FormulaAnomaly] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    inference_notes: list[str] = Field(default_factory=list)
+    extracted_documents: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CalculatedStudentDTO(BaseModel):

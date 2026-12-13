@@ -9,7 +9,7 @@ from typing import Any
 
 import openpyxl
 
-from services.shared.course_presets import get_course_preset
+from services.shared.course_presets import resolve_course_preset
 
 
 def get_templates_dir() -> Path:
@@ -58,7 +58,7 @@ def _effective_values(st: dict[str, Any]) -> dict[str, float]:
 def export_tinh_clo(batch: dict[str, Any]) -> bytes:
     """Generate TinhDiemCLO workbook (Bang1_QT, Bang2_CK if has_ck, TongHop_CLO) with live Excel formulas."""
     wb = openpyxl.Workbook()
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
     n = len(students)
 
@@ -166,8 +166,8 @@ def export_tinh_clo(batch: dict[str, Any]) -> bytes:
         last_clo_l = openpyxl.utils.get_column_letter(5 + clo_count - 1)
         ws_th.cell(r, sum_col, f"=SUM({first_clo_l}{r}:{last_clo_l}{r})")
         if preset.has_ck and ck_criteria:
-            ws_th.cell(r, hp_col, f"=ROUND((Bang1_QT!{qt_col_l}{r}+Bang2_CK!{ck_col_l}{r})/2,1)")
-            ws_th.cell(r, hp_mround_col, f"=MROUND((Bang1_QT!{qt_col_l}{r}+Bang2_CK!{ck_col_l}{r})/2,0.5)")
+            ws_th.cell(r, hp_col, f"=ROUND(Bang1_QT!{qt_col_l}{r}*{preset.qt_weight}+Bang2_CK!{ck_col_l}{r}*{preset.ck_weight},1)")
+            ws_th.cell(r, hp_mround_col, f"=MROUND(Bang1_QT!{qt_col_l}{r}*{preset.qt_weight}+Bang2_CK!{ck_col_l}{r}*{preset.ck_weight},0.5)")
         else:
             ws_th.cell(r, hp_col, f"=ROUND(Bang1_QT!{qt_col_l}{r},1)")
             ws_th.cell(r, hp_mround_col, f"=Bang1_QT!{qt_col_l}{r}")
@@ -202,7 +202,7 @@ def export_bm02b(batch: dict[str, Any]) -> bytes:
     wb = openpyxl.load_workbook(tpl)
     _strip_external_links(wb)
     ws = wb["Sheet1"]
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
 
     ws["A3"] = "KHOA CÔNG NGHỆ THÔNG TIN"
     ws["E8"] = f"Năm học: {batch.get('academic_year', '2026-2027')}"
@@ -251,7 +251,7 @@ def export_bm04(batch: dict[str, Any]) -> bytes:
     wb = openpyxl.load_workbook(tpl)
     _strip_external_links(wb)
     ws = wb["Sheet1"]
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
 
     ws["A3"] = "KHOA CÔNG NGHỆ THÔNG TIN"
     ws["A8"] = f"Học phần: {preset.name}"
@@ -265,13 +265,16 @@ def export_bm04(batch: dict[str, Any]) -> bytes:
         for c in range(1, 17):
             ws.cell(r, c).value = None
 
-    clo_col_map = {"CLO1": (9, 10), "CLO2": (11, 12), "CLO3": (13, 14), "CLO4": (15, 16)}
-    if any(c.code == "CLO4" for c in preset.clos):
-        ws["O14"] = "CLO4"
-        ws["P14"] = "Tỉ trọng\n(%)"
-    else:
-        ws["O14"].value = None
-        ws["P14"].value = None
+    clo_col_map: dict[str, tuple[int, int]] = {}
+    for i, clo in enumerate(preset.clos):
+        x_col = 9 + 2 * i
+        w_col = 10 + 2 * i
+        clo_col_map[clo.code] = (x_col, w_col)
+        ws.cell(14, x_col, clo.code)
+        ws.cell(14, w_col, "Tỉ trọng\n(%)")
+    for extra_i in range(len(preset.clos), 4):
+        ws.cell(14, 9 + 2 * extra_i).value = None
+        ws.cell(14, 10 + 2 * extra_i).value = None
 
     criteria = preset.criteria
     # Template Table 1 has 4 rows (15..18) and SUM at row 19
@@ -331,7 +334,7 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
     wb = openpyxl.load_workbook(tpl)
     _strip_external_links(wb)
 
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
     n = len(students)
 
@@ -346,9 +349,13 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
     for r in range(12, 16):
         ws_a.cell(r, 1).value = None
         ws_a.cell(r, 2).value = None
-    for idx, clo in enumerate(preset.clos, start=12):
+    for idx, clo in enumerate(preset.clos[:4], start=12):
         ws_a.cell(idx, 1, clo.code)
-        ws_a.cell(idx, 2, clo.description)
+        desc = clo.description
+        if idx == 15 and len(preset.clos) > 4:
+            extra_txt = "; ".join(f"{c.code}: {c.description}" for c in preset.clos[4:])
+            desc = f"{desc}; {extra_txt}"
+        ws_a.cell(idx, 2, desc)
 
     _unmerge_rows(ws_a, 20, ws_a.max_row)
     ws_a["N20"].value = None
@@ -532,7 +539,7 @@ def export_bm06(batch: dict[str, Any]) -> bytes:
     wb = openpyxl.load_workbook(tpl)
     _strip_external_links(wb)
 
-    preset = get_course_preset(batch["course_code"])
+    preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
 
     # Build exact number of CLO sheets matching preset.clos (3 for COS321, 4 for CMP6086/CMP1048/COS120)
