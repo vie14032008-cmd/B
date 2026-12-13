@@ -187,3 +187,21 @@ Post-upgrade verification after implementing the **Universal Zero-Template QT06 
    - Result: Exit code `0`, `vite v5.4.21` built `7173 modules transformed` in `17.68s` (`dist/assets/index-DaZiXugE.css` `1,235.74 kB`, `dist/assets/index-BDl_rTOs.js` `784.26 kB`).
 4. **Flutter Mobile (`mobile-flutter/`: `flutter analyze` + `flutter test`)**:
    - Result: `No issues found! (ran in 3.9s)` and **`10 / 10` tests passed** (`00:03 +10: All tests passed!`, including `CourseConfig.fromJson` & `toBackendJson` round-trip for unseen 5-CLO `SE2026`).
+
+---
+
+## 100% Golden Output Fidelity Upgrade (8/8 Deliverables, 2026-12-13)
+
+Upgraded `services/export-service` ([excel_exporter.py](file:///D:/1.Cong_Viec/thi/Gotalent/B/services/export-service/excel_exporter.py), [docx_exporter.py](file:///D:/1.Cong_Viec/thi/Gotalent/B/services/export-service/docx_exporter.py), [pdf_exporter.py](file:///D:/1.Cong_Viec/thi/Gotalent/B/services/export-service/pdf_exporter.py), [main.py](file:///D:/1.Cong_Viec/thi/Gotalent/B/services/export-service/main.py)) and Web WDS Export Bar ([AnalyticsTab.tsx](file:///D:/1.Cong_Viec/thi/Gotalent/B/frontend-web/src/components/AnalyticsTab.tsx)) so every batch exports all **8/8 deliverables** (`5 .xlsx + 2 .docx + 1 .pdf`) matching Golden Lecturer templates:
+- `Tinh_diem_CLO.xlsx`: Per-CLO live formulas on `Bang1_QT`/`Bang2_CK`, live cross-sheet references (`=Bang1_QT!J5`, `=Bang1_QT!K5+Bang2_CK!J5`) + `Kiểm tra` + `Lệch` columns on `TongHop_CLO`.
+- `BM05a,b.xlsx`: Live `=ROUND(...)` HP formula in `BM05a` total column and clean stripping of stray template cells beyond `tot_col`.
+- `BM06.xlsx`: Criteria label in `E14` + CLO score normalized `/10` in column `E`.
+- `Rubric.docx` & `[CODE]_Rubric_HP.pdf`: Full 3-table Golden Rubric (`DOCX`) and 2-page A4 print-ready `PDF` rendered via PyMuPDF `Story` with Windows Vietnamese Times New Roman font subsetting (`126,293 B` for `CMP6086`).
+- `So_theo_doi_KTDG.docx`: Full 4-section Golden layout with embedded 180-DPI vector PNG bar chart (`Hình 1`) and 2-column signature table (`len(tables)=5`, `len(inline_shapes)=1`).
+- Unpacked 8-file Golden-grade outputs generated in `outputs_verified/CMP6086_26DKHA1/` and `outputs_verified/COS120_25DTHB3/`.
+
+**Post-Final-Edit Re-Verification (All 4 Suites Passed):**
+- **Pytest (`tests/`)**: `13 passed, 1 warning in 24.95s`
+- **Django (`manage.py test outcomes -v 2`)**: `Ran 7 tests in 41.697s — OK`
+- **Web WDS (`npx tsc --noEmit && npm run build`)**: Exit code `0`, `7173 modules transformed` in `11.36s`
+- **Flutter (`flutter analyze` + `flutter test`)**: `No issues found! (ran in 4.8s)`, `10 / 10` passed (`00:02 +10: All tests passed!`)

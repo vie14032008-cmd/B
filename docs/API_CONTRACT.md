@@ -341,14 +341,15 @@ Xuất trực tiếp từng biểu mẫu QT06 (Excel / Word) hoặc gói `.zip` 
 
 - **Auth**: Bắt buộc (`Bearer`) + kiểm tra quyền batch.
 - **Path Param `kind`**:
-  - `zip`: Gói `.zip` tổng hợp toàn bộ 5 file Excel + 2 file Word (`application/zip`).
-  - `tinh_clo`: Workbook tính trung gian 3 sheet `Bang1_QT`, `Bang2_CK`, `TongHop_CLO` (`.xlsx`).
+  - `zip`: Gói `.zip` tổng hợp toàn bộ 8 tệp chuẩn (5 `.xlsx` + 2 `.docx` + 1 `.pdf` Rubric) (`application/zip`).
+  - `tinh_clo`: Workbook tính trung gian 3 sheet `Bang1_QT`, `Bang2_CK`, `TongHop_CLO` với công thức liên sheet (`.xlsx`).
   - `bm02b`: `2024_BM02b_QT06_DBCL_KH danh gia CDR CTDT_{code}_{cls}.xlsx`.
   - `bm04`: `2024_BM04_QT06_DBCL_Tong hop KTDG dap ung CDR HP_{code}_{cls}.xlsx`.
   - `bm05ab`: `2024_BM05a,b_QT06_DBCL_Tong hop du lieu diem cac bai KTDG HP_{code}_{cls}.xlsx`.
-  - `bm06`: `2024_BM06_QT06_DBCL_Danh gia CDR HP_{code}_{cls}.xlsx` (3 sheet cho `COS321`, 4 sheet cho các môn còn lại).
-  - `rubric_docx`: Tài liệu Word Rubric đánh giá học phần (`.docx`).
-  - `so_theo_doi_docx`: Tài liệu Word Sổ theo dõi kiểm tra đánh giá (`.docx`).
+  - `bm06`: `2024_BM06_QT06_DBCL_Danh gia CDR HP_{code}_{cls}.xlsx` (tự co giãn đúng số sheet CLO).
+  - `rubric_docx`: Tài liệu Word Rubric đánh giá học phần đầy đủ 3 bảng (`.docx`).
+  - `rubric_pdf`: Tài liệu PDF Rubric đánh giá học phần chuẩn in A4 (`.pdf`).
+  - `so_theo_doi_docx`: Tài liệu Word Sổ theo dõi kiểm tra đánh giá đầy đủ 4 mục + biểu đồ Hình 1 (`.docx`).
 - **Response `200 OK`**: Binary stream với `Content-Disposition: attachment; filename="..."`.
 
 ---

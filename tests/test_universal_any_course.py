@@ -196,16 +196,20 @@ def test_unseen_se2026_40_60_5_clos_auto_infer_swap_and_exports(client: TestClie
     assert rc.status_code == 200
     assert "SE2026" in {c["code"] for c in rc.json()}
 
-    # Verify all exports work cleanly for 5-CLO unseen course with 0 external links
-    for kind in ("tinh_clo", "bm04", "bm05ab", "bm06", "rubric_docx", "so_theo_doi_docx"):
+    # Verify all exports work cleanly for 5-CLO unseen course (5 XLSX + 2 DOCX + 1 PDF + 8-file ZIP)
+    for kind in ("tinh_clo", "bm04", "bm05ab", "bm06", "rubric_docx", "rubric_pdf", "so_theo_doi_docx", "zip"):
         rx = client.get(f"/api/v1/batches/{b['id']}/export/{kind}", headers=headers)
         assert rx.status_code == 200, f"Export {kind} failed: {rx.text}"
         assert len(rx.content) > 500
-        if kind not in ("rubric_docx", "so_theo_doi_docx"):
+        if kind in ("tinh_clo", "bm04", "bm05ab", "bm06"):
             wb = openpyxl.load_workbook(io.BytesIO(rx.content), data_only=False)
             assert wb._external_links == []
             if kind == "bm06":
                 assert wb.sheetnames == ["CLO1", "CLO2", "CLO3", "CLO4", "CLO5"]
+        elif kind == "zip":
+            with zipfile.ZipFile(io.BytesIO(rx.content)) as zf:
+                assert len(zf.namelist()) == 8
+                assert any(name.endswith(".pdf") for name in zf.namelist())
 
 
 def test_edit_unseen_course_rules_and_recalculate_batch(client: TestClient):

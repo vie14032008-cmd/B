@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
+from openpyxl.styles import Alignment, Font
 
 from services.shared.course_presets import resolve_course_preset
 
@@ -55,86 +56,135 @@ def _effective_values(st: dict[str, Any]) -> dict[str, float]:
     }
 
 
+def _clo_formula_term(crit, clo_code: str, cell_ref: str) -> str:
+    rat = crit.clo_rational_splits.get(clo_code)
+    if rat and len(rat) == 2 and rat[1]:
+        return f"{cell_ref}*{rat[0]}/{rat[1]}"
+    return f"{cell_ref}*{crit.clo_splits[clo_code]}"
+
+
+def _populate_tinh_clo_component_sheet(
+    ws,
+    title: str,
+    subtitle: str,
+    comp_label: str,
+    criteria: list[Any],
+    clos: list[Any],
+    students: list[dict[str, Any]],
+) -> tuple[str, dict[str, str]]:
+    """Populate Bang1_QT or Bang2_CK with criterion scores, MROUND subtotal formula, and per-CLO live formulas."""
+    ws["A1"] = title
+    ws["A1"].font = Font(bold=True, size=13)
+    ws["A2"] = subtitle
+
+    ws.cell(4, 1, "STT")
+    ws.cell(4, 2, "MSSV")
+    ws.cell(4, 3, "Họ và")
+    ws.cell(4, 4, "Tên")
+    for idx, crit in enumerate(criteria, start=5):
+        ws.cell(4, idx, f"{crit.key}\n({int(round(crit.weight_hp * 100))}%)")
+    comp_col = 5 + len(criteria)
+    ws.cell(4, comp_col, f"Điểm {comp_label} (MROUND 0.5)")
+
+    active_clos = [
+        clo for clo in clos if any(clo.code in crit.clo_splits for crit in criteria)
+    ]
+    comp_clo_cols: dict[str, str] = {}
+    for offset, clo in enumerate(active_clos, start=1):
+        c_col = comp_col + offset
+        comp_clo_cols[clo.code] = openpyxl.utils.get_column_letter(c_col)
+        ws.cell(4, c_col, f"{clo.code}\n(từ {comp_label})")
+
+    for c_i in range(1, comp_col + len(active_clos) + 1):
+        cell = ws.cell(4, c_i)
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    is_additive = any(c.scoring_mode == "additive" for c in criteria)
+    for s_idx, st in enumerate(students):
+        r = 5 + s_idx
+        ws.cell(r, 1, s_idx + 1)
+        c_sid = ws.cell(r, 2, str(st["student_id"]))
+        c_sid.number_format = "@"
+        ws.cell(r, 3, st["last_name"])
+        ws.cell(r, 4, st["first_name"])
+        raw = st.get("raw_scores", {})
+
+        for c_offset, crit in enumerate(criteria):
+            col_i = 5 + c_offset
+            ws.cell(r, col_i, raw.get(crit.key) or 0.0)
+
+        if not criteria:
+            ws.cell(r, comp_col, 0)
+        elif is_additive:
+            first_l = openpyxl.utils.get_column_letter(5)
+            last_l = openpyxl.utils.get_column_letter(5 + len(criteria) - 1)
+            ws.cell(r, comp_col, f"=MROUND(SUM({first_l}{r}:{last_l}{r}),0.5)")
+        else:
+            terms = [
+                f"{openpyxl.utils.get_column_letter(5 + c_offset)}{r}*{crit.weight_in_component}"
+                for c_offset, crit in enumerate(criteria)
+            ]
+            ws.cell(r, comp_col, f"=MROUND({'+'.join(terms)},0.5)")
+
+        for offset, clo in enumerate(active_clos, start=1):
+            c_col = comp_col + offset
+            clo_terms = [
+                _clo_formula_term(
+                    crit,
+                    clo.code,
+                    f"{openpyxl.utils.get_column_letter(5 + c_offset)}{r}",
+                )
+                for c_offset, crit in enumerate(criteria)
+                if clo.code in crit.clo_splits
+            ]
+            ws.cell(r, c_col, f"={'+'.join(clo_terms)}" if clo_terms else 0)
+
+    ws.column_dimensions["B"].width = 14
+    ws.column_dimensions["C"].width = 18
+    ws.column_dimensions["D"].width = 12
+    return openpyxl.utils.get_column_letter(comp_col), comp_clo_cols
+
+
 def export_tinh_clo(batch: dict[str, Any]) -> bytes:
-    """Generate TinhDiemCLO workbook (Bang1_QT, Bang2_CK if has_ck, TongHop_CLO) with live Excel formulas."""
+    """Generate TinhDiemCLO workbook (Bang1_QT, Bang2_CK if has_ck, TongHop_CLO) with live cross-sheet formulas."""
     wb = openpyxl.Workbook()
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
     n = len(students)
 
-    # Sheet 1: Bang1_QT
-    ws1 = wb.active
-    ws1.title = "Bang1_QT"
-    ws1["A1"] = f"BẢNG 1 – ĐIỂM CLO TỪ ĐIỂM QUÁ TRÌNH ({preset.code})"
-    ws1["A2"] = f"Học phần: {preset.name} – Lớp {batch['class_code']} – Nhóm {batch.get('group_code', '01')} – GV: {batch.get('lecturer_name', '')}"
-
     qt_criteria = [c for c in preset.criteria if c.component == "QT"]
-    ws1.cell(4, 1, "STT")
-    ws1.cell(4, 2, "MSSV")
-    ws1.cell(4, 3, "Họ và")
-    ws1.cell(4, 4, "Tên")
-    for idx, crit in enumerate(qt_criteria, start=5):
-        ws1.cell(4, idx, f"{crit.key} ({int(crit.weight_hp * 100)}%)")
-    qt_col = 5 + len(qt_criteria)
-    ws1.cell(4, qt_col, "Điểm QT (MROUND 0.5)")
+    qt_col_l, qt_clo_cols = _populate_tinh_clo_component_sheet(
+        wb.active,
+        f"BẢNG 1 – ĐIỂM CLO TỪ ĐIỂM QUÁ TRÌNH ({preset.code})",
+        f"Học phần: {preset.name} – Lớp {batch['class_code']} – Nhóm {batch.get('group_code', '01')} – GV: {batch.get('lecturer_name', '')}",
+        "QT",
+        qt_criteria,
+        preset.clos,
+        students,
+    )
+    wb.active.title = "Bang1_QT"
 
-    for s_idx, st in enumerate(students):
-        r = 5 + s_idx
-        ws1.cell(r, 1, s_idx + 1)
-        c_sid = ws1.cell(r, 2, str(st["student_id"]))
-        c_sid.number_format = "@"
-        ws1.cell(r, 3, st["last_name"])
-        ws1.cell(r, 4, st["first_name"])
-        raw = st.get("raw_scores", {})
-        terms = []
-        for c_offset, crit in enumerate(qt_criteria):
-            col_i = 5 + c_offset
-            col_l = openpyxl.utils.get_column_letter(col_i)
-            ws1.cell(r, col_i, raw.get(crit.key, 0.0))
-            terms.append(f"{col_l}{r}*{crit.weight_in_component}")
-        ws1.cell(r, qt_col, f"=MROUND({'+'.join(terms)},0.5)" if terms else 0)
-
-    # Sheet 2: Bang2_CK (if has_ck)
     ck_criteria = [c for c in preset.criteria if c.component == "CK"]
+    ck_col_l = ""
+    ck_clo_cols: dict[str, str] = {}
     if preset.has_ck and ck_criteria:
         ws2 = wb.create_sheet("Bang2_CK")
-        ws2["A1"] = f"BẢNG 2 – ĐIỂM CLO TỪ ĐIỂM CUỐI KỲ ({preset.code})"
-        ws2["A2"] = f"Học phần: {preset.name} – Lớp {batch['class_code']}"
-        ws2.cell(4, 1, "STT")
-        ws2.cell(4, 2, "MSSV")
-        ws2.cell(4, 3, "Họ và")
-        ws2.cell(4, 4, "Tên")
-        for idx, crit in enumerate(ck_criteria, start=5):
-            ws2.cell(4, idx, f"{crit.key} ({int(crit.weight_hp * 100)}%)")
-        ck_col = 5 + len(ck_criteria)
-        ws2.cell(4, ck_col, "Điểm CK (MROUND 0.5)")
-        for s_idx, st in enumerate(students):
-            r = 5 + s_idx
-            ws2.cell(r, 1, s_idx + 1)
-            c_sid = ws2.cell(r, 2, str(st["student_id"]))
-            c_sid.number_format = "@"
-            ws2.cell(r, 3, st["last_name"])
-            ws2.cell(r, 4, st["first_name"])
-            raw = st.get("raw_scores", {})
-            if any(c.scoring_mode == "additive" for c in ck_criteria):
-                first_l = openpyxl.utils.get_column_letter(5)
-                last_l = openpyxl.utils.get_column_letter(5 + len(ck_criteria) - 1)
-                for c_offset, crit in enumerate(ck_criteria):
-                    ws2.cell(r, 5 + c_offset, raw.get(crit.key, 0.0))
-                ws2.cell(r, ck_col, f"=MROUND(SUM({first_l}{r}:{last_l}{r}),0.5)")
-            else:
-                terms = []
-                for c_offset, crit in enumerate(ck_criteria):
-                    col_i = 5 + c_offset
-                    col_l = openpyxl.utils.get_column_letter(col_i)
-                    ws2.cell(r, col_i, raw.get(crit.key, 0.0))
-                    terms.append(f"{col_l}{r}*{crit.weight_in_component}")
-                ws2.cell(r, ck_col, f"=MROUND({'+'.join(terms)},0.5)" if terms else 0)
+        ck_col_l, ck_clo_cols = _populate_tinh_clo_component_sheet(
+            ws2,
+            f"BẢNG 2 – ĐIỂM CLO TỪ ĐIỂM CUỐI KỲ ({preset.code})",
+            f"Học phần: {preset.name} – Lớp {batch['class_code']} – Năm học {batch.get('academic_year', '2026-2027')}",
+            "CK",
+            ck_criteria,
+            preset.clos,
+            students,
+        )
 
     # Sheet 3: TongHop_CLO
     ws_th = wb.create_sheet("TongHop_CLO")
-    ws_th["A1"] = f"TỔNG HỢP ĐIỂM CLO ({preset.code})"
-    ws_th["A2"] = f"Học phần: {preset.name} – Lớp {batch['class_code']} – Năm học {batch['academic_year']}"
+    ws_th["A1"] = f"TỔNG HỢP ĐIỂM CLO TỪ BẢNG 1 VÀ BẢNG 2 ({preset.code})"
+    ws_th["A1"].font = Font(bold=True, size=13)
+    ws_th["A2"] = f"Học phần: {preset.name} – Lớp {batch['class_code']} – Năm học {batch.get('academic_year', '2026-2027')} – GV: {batch.get('lecturer_name', '')}"
     ws_th.cell(4, 1, "STT")
     ws_th.cell(4, 2, "MSSV")
     ws_th.cell(4, 3, "Họ và")
@@ -142,16 +192,28 @@ def export_tinh_clo(batch: dict[str, Any]) -> bytes:
 
     clo_count = len(preset.clos)
     for idx, clo in enumerate(preset.clos, start=5):
-        ws_th.cell(4, idx, f"{clo.code} ({int(clo.weight * 100)}%)")
+        ws_th.cell(4, idx, f"{clo.code}\n{int(round(clo.weight * 100))}% ({idx - 4})")
     sum_col = 5 + clo_count
-    hp_col = sum_col + 1
-    hp_mround_col = sum_col + 2
-    ws_th.cell(4, sum_col, "Tổng CLO")
-    ws_th.cell(4, hp_col, "Điểm HP (0.1)")
-    ws_th.cell(4, hp_mround_col, "Điểm HP (MROUND 0.5)")
+    check_col = sum_col + 1
+    hp_col = sum_col + 2
+    hp_mround_col = sum_col + 3
+    diff_col = sum_col + 4
 
-    qt_col_l = openpyxl.utils.get_column_letter(qt_col)
-    ck_col_l = openpyxl.utils.get_column_letter(5 + len(ck_criteria)) if ck_criteria else ""
+    ws_th.cell(4, sum_col, "Tổng CLO")
+    ws_th.cell(4, check_col, "Kiểm tra\n(chưa làm tròn)")
+    ws_th.cell(4, hp_col, "Điểm HP\n(ROUND 0.1)")
+    ws_th.cell(4, hp_mround_col, "Điểm HP\n(MROUND 0.5)")
+    ws_th.cell(4, diff_col, "Lệch")
+    for c_i in range(1, diff_col + 1):
+        cell = ws_th.cell(4, c_i)
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    sum_l = openpyxl.utils.get_column_letter(sum_col)
+    check_l = openpyxl.utils.get_column_letter(check_col)
+    hp_mround_l = openpyxl.utils.get_column_letter(hp_mround_col)
+    first_clo_l = openpyxl.utils.get_column_letter(5)
+    last_clo_l = openpyxl.utils.get_column_letter(5 + clo_count - 1) if clo_count > 0 else "E"
 
     for s_idx, st in enumerate(students):
         r = 5 + s_idx
@@ -161,18 +223,23 @@ def export_tinh_clo(batch: dict[str, Any]) -> bytes:
         ws_th.cell(r, 3, st["last_name"])
         ws_th.cell(r, 4, st["first_name"])
         for idx, clo in enumerate(preset.clos, start=5):
-            ws_th.cell(r, idx, st.get("clo_scores", {}).get(clo.code, 0.0))
-        first_clo_l = openpyxl.utils.get_column_letter(5)
-        last_clo_l = openpyxl.utils.get_column_letter(5 + clo_count - 1)
-        ws_th.cell(r, sum_col, f"=SUM({first_clo_l}{r}:{last_clo_l}{r})")
-        if preset.has_ck and ck_criteria:
+            parts = []
+            if clo.code in qt_clo_cols:
+                parts.append(f"Bang1_QT!{qt_clo_cols[clo.code]}{r}")
+            if clo.code in ck_clo_cols:
+                parts.append(f"Bang2_CK!{ck_clo_cols[clo.code]}{r}")
+            ws_th.cell(r, idx, f"={'+'.join(parts)}" if parts else 0)
+        ws_th.cell(r, sum_col, f"=SUM({first_clo_l}{r}:{last_clo_l}{r})" if clo_count > 0 else 0)
+        ws_th.cell(r, check_col, f"={sum_l}{r}")
+        if preset.has_ck and ck_criteria and ck_col_l:
             ws_th.cell(r, hp_col, f"=ROUND(Bang1_QT!{qt_col_l}{r}*{preset.qt_weight}+Bang2_CK!{ck_col_l}{r}*{preset.ck_weight},1)")
             ws_th.cell(r, hp_mround_col, f"=MROUND(Bang1_QT!{qt_col_l}{r}*{preset.qt_weight}+Bang2_CK!{ck_col_l}{r}*{preset.ck_weight},0.5)")
         else:
             ws_th.cell(r, hp_col, f"=ROUND(Bang1_QT!{qt_col_l}{r},1)")
             ws_th.cell(r, hp_mround_col, f"=Bang1_QT!{qt_col_l}{r}")
+        ws_th.cell(r, diff_col, f"={check_l}{r}-{hp_mround_l}{r}")
 
-    # Summary block
+    # Summary block preserving exact row anchor base = 5 + n + 1
     base = 5 + n + 1
     last_r = 5 + n - 1
     ws_th.cell(base, 3, "Điểm tối đa của CLO")
@@ -181,6 +248,8 @@ def export_tinh_clo(batch: dict[str, Any]) -> bytes:
     ws_th.cell(base + 3, 3, "Tổng số SV lấy mẫu")
     ws_th.cell(base + 4, 3, "Tỉ lệ SV đạt CLO")
     ws_th.cell(base + 5, 3, "Kết luận (tiêu chuẩn 70%)")
+    ws_th.cell(base + 7, 1, "Ghi chú:")
+    ws_th.cell(base + 8, 1, '- Cột "Lệch" = Tổng CLO − Điểm HP (MROUND 0.5); phản ánh sai số do làm tròn kép từng thành phần.')
 
     for idx, clo in enumerate(preset.clos, start=5):
         col_l = openpyxl.utils.get_column_letter(idx)
@@ -188,9 +257,13 @@ def export_tinh_clo(batch: dict[str, Any]) -> bytes:
         ws_th.cell(base + 1, idx, f"={col_l}{base}*0.6")
         ws_th.cell(base + 2, idx, f'=COUNTIF({col_l}5:{col_l}{last_r},">="&{col_l}{base+1})' if n > 0 else 0)
         ws_th.cell(base + 3, idx, f"=COUNTA(B5:B{last_r})" if n > 0 else 0)
-        ws_th.cell(base + 4, idx, f'=IFERROR({col_l}{base+2}/{col_l}{base+3},0)')
+        c_rate = ws_th.cell(base + 4, idx, f'=IFERROR({col_l}{base+2}/{col_l}{base+3},0)')
+        c_rate.number_format = "0.0%"
         ws_th.cell(base + 5, idx, f'=IF({col_l}{base+4}>=0.7,"Đạt","Không đạt")')
 
+    ws_th.column_dimensions["B"].width = 14
+    ws_th.column_dimensions["C"].width = 24
+    ws_th.column_dimensions["D"].width = 12
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -364,6 +437,7 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
             ws_a.cell(r, c).value = None
 
     criteria = preset.criteria
+    orig_max_col = max(ws_a.max_column, 18)
     # Put criteria sequentially starting at col E (5) up to col 5+len(criteria)-1, then QT, CK, Tổng
     crit_start_col = 5
     qt_col = crit_start_col + len(criteria)
@@ -396,10 +470,15 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
     ws_a.cell(26, tot_col, "(/10)")
 
     _ensure_capacity(ws_a, 29, n, 30)
+    for r in range(24, 29 + n):
+        for c in range(tot_col + 1, orig_max_col + 1):
+            ws_a.cell(r, c).value = None
+
     for s_idx, st in enumerate(students):
         r = 29 + s_idx
         eff = _effective_values(st)
         raw = st.get("raw_scores", {})
+        rec = st.get("reconciled_values") or {}
         ws_a.cell(r, 1, s_idx + 1)
         c_sid = ws_a.cell(r, 2, str(st["student_id"]))
         c_sid.number_format = "@"
@@ -409,7 +488,14 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
             ws_a.cell(r, crit_start_col + c_idx, raw.get(crit.key))
         ws_a.cell(r, qt_col, eff["QT"])
         ws_a.cell(r, ck_col, eff["CK"] if preset.has_ck else 0)
-        ws_a.cell(r, tot_col, "Vắng" if st.get("is_absent") else eff["HP"])
+        if st.get("is_absent"):
+            ws_a.cell(r, tot_col, "Vắng")
+        elif "HP" in rec:
+            ws_a.cell(r, tot_col, eff["HP"])
+        elif preset.has_ck:
+            ws_a.cell(r, tot_col, f"=ROUND({qt_l}{r}*{preset.qt_weight}+{ck_l}{r}*{preset.ck_weight},1)")
+        else:
+            ws_a.cell(r, tot_col, f"=ROUND({qt_l}{r},1)")
 
     ws_a.cell(29 + n + 1, 4, f"=COUNTA(B29:B{29 + n - 1})" if n > 0 else 0)
 
@@ -492,10 +578,11 @@ def _populate_generic_clo_sheet(
     clo_desc: str,
     clo_max_point: float,
     weight_pct: float,
+    mapped_criteria_label: str,
     batch: dict[str, Any],
     students: list[dict[str, Any]],
 ) -> None:
-    """Populate a BM06 single-CLO evaluation sheet dynamically for any CLO (supports 3 or 4 CLOs)."""
+    """Populate a BM06 single-CLO evaluation sheet dynamically for any CLO (supports 2..6+ CLOs)."""
     n = len(students)
     _unmerge_rows(ws, 9, 61)
     ws["A3"] = "KHOA CÔNG NGHỆ THÔNG TIN"
@@ -506,7 +593,7 @@ def _populate_generic_clo_sheet(
     ws["F11"] = batch.get("semester", "1A")
     ws["D12"] = batch.get("course_name", batch["course_code"])
     ws["F12"] = batch["course_code"]
-    ws["E14"] = f"Tổng hợp đánh giá {clo_code}"
+    ws["E14"] = mapped_criteria_label
     ws["E15"] = f"Tỉ trọng: {int(round(weight_pct * 100))}%"
     ws["D16"] = f"Điểm đạt {clo_code} (thang {clo_max_point})"
     ws["D17"] = clo_max_point
@@ -515,12 +602,13 @@ def _populate_generic_clo_sheet(
     _ensure_capacity(ws, 18, n, 31)
     for idx, st in enumerate(students):
         r = 18 + idx
-        eff = _effective_values(st)
+        clo_val = float(st.get("clo_scores", {}).get(clo_code, 0.0) or 0.0)
+        norm_10 = round((clo_val / clo_max_point) * 10.0, 2) if clo_max_point > 0 else 0.0
         ws.cell(r, 1, idx + 1)
         ws.cell(r, 2, st["last_name"])
         ws.cell(r, 3, st["first_name"])
-        ws.cell(r, 4, st.get("clo_scores", {}).get(clo_code, 0.0))
-        ws.cell(r, 5, eff["HP"])
+        ws.cell(r, 4, clo_val)
+        ws.cell(r, 5, norm_10)
 
     base = 18 + n
     last_r = 18 + n - 1
@@ -534,7 +622,7 @@ def _populate_generic_clo_sheet(
 
 
 def export_bm06(batch: dict[str, Any]) -> bytes:
-    """Generate BM06 dynamically supporting 3 CLOs (COS321) or 4 CLOs (CMP6086, CMP1048, COS120)."""
+    """Generate BM06 dynamically supporting any number of CLOs (2..6+)."""
     tpl = get_templates_dir() / "2024_BM06_QT06_DBCL_Danh gia CDR HP.xlsx"
     wb = openpyxl.load_workbook(tpl)
     _strip_external_links(wb)
@@ -561,12 +649,19 @@ def export_bm06(batch: dict[str, Any]) -> bytes:
 
     for clo, ws_clo in desired_sheets:
         ws_clo.title = clo.code
+        mapped_labels = [
+            f"{c.key} – {c.label}"
+            for c in preset.criteria
+            if clo.code in c.clo_splits
+        ]
+        mapped_criteria_label = ", ".join(mapped_labels) if mapped_labels else f"Tổng hợp đánh giá {clo.code}"
         _populate_generic_clo_sheet(
             ws_clo,
             clo.code,
             clo.description,
             clo.max_point,
             clo.weight,
+            mapped_criteria_label,
             batch,
             students,
         )

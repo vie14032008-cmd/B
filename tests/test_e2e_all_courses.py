@@ -11,6 +11,7 @@ from pathlib import Path
 
 import docx
 import openpyxl
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -144,6 +145,56 @@ def test_cmp6086_xlsx_and_zip_match_golden(client: TestClient):
     # 4. Assert BM04 & BM05a,b formula integrity for n=10
     _assert_clean_bm04_and_bm05(client, b_zip["id"], headers, n=10, expected_t2_sum="=SUM(D33:D40)")
 
+    # 5. Assert 100% Golden Fidelity across TinhDiemCLO, BM05a, BM06, Rubric DOCX/PDF, So theo doi + Chart & 8-file ZIP
+    bid = b_zip["id"]
+    rt = client.get(f"/api/v1/batches/{bid}/export/tinh_clo", headers=headers)
+    assert rt.status_code == 200
+    wb_t = openpyxl.load_workbook(io.BytesIO(rt.content), data_only=False)
+    assert wb_t["Bang1_QT"]["J5"].value == "=F5*0.1"
+    assert wb_t["Bang2_CK"]["J5"].value == "=E5*0.15+F5*0.15"
+    assert wb_t["TongHop_CLO"]["E5"].value == "=Bang1_QT!J5"
+    assert wb_t["TongHop_CLO"]["F5"].value == "=Bang1_QT!K5+Bang2_CK!J5"
+    assert wb_t["TongHop_CLO"]["M4"].value == "Lệch"
+    assert "COUNTIF" in str(wb_t["TongHop_CLO"]["E18"].value)
+
+    r5a = client.get(f"/api/v1/batches/{bid}/export/bm05ab", headers=headers)
+    wb_5 = openpyxl.load_workbook(io.BytesIO(r5a.content), data_only=False)
+    assert wb_5["BM05a"]["P29"].value is None
+    assert wb_5["BM05a"]["Q29"].value is None
+    assert str(wb_5["BM05a"]["O29"].value).startswith("=ROUND(")
+
+    r6 = client.get(f"/api/v1/batches/{bid}/export/bm06", headers=headers)
+    wb_6 = openpyxl.load_workbook(io.BytesIO(r6.content), data_only=False)
+    assert "CW1" in str(wb_6["CLO1"]["E14"].value)
+    assert wb_6["CLO1"]["D18"].value == 0.75
+    assert wb_6["CLO1"]["E18"].value == 7.5
+    assert wb_6["CLO1"]["E26"].value == 0.0
+
+    r_rd = client.get(f"/api/v1/batches/{bid}/export/rubric_docx", headers=headers)
+    assert r_rd.status_code == 200
+    d_rub = docx.Document(io.BytesIO(r_rd.content))
+    assert len(d_rub.tables) >= 3
+
+    r_sd = client.get(f"/api/v1/batches/{bid}/export/so_theo_doi_docx", headers=headers)
+    assert r_sd.status_code == 200
+    d_std = docx.Document(io.BytesIO(r_sd.content))
+    assert len(d_std.tables) >= 4
+    assert len(d_std.inline_shapes) >= 1
+
+    r_pdf = client.get(f"/api/v1/batches/{bid}/export/rubric_pdf", headers=headers)
+    assert r_pdf.status_code == 200
+    assert r_pdf.headers.get("content-type", "").startswith("application/pdf")
+    pdoc = pymupdf.open(stream=r_pdf.content, filetype="pdf")
+    assert pdoc.page_count >= 1
+    pdf_txt = " ".join(" ".join(pg.get_text("text") for pg in pdoc).split())
+    assert "RUBRIC" in pdf_txt and "CMP6086" in pdf_txt
+
+    r_bundle = client.get(f"/api/v1/batches/{bid}/export/zip", headers=headers)
+    assert r_bundle.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(r_bundle.content)) as zf:
+        assert len(zf.namelist()) == 8
+        assert any(name.endswith(".pdf") for name in zf.namelist())
+
 
 def test_cos120_51_students_and_anomalies(client: TestClient):
     token = _login(client, "gv_cos120", "demo1234")
@@ -243,8 +294,8 @@ def test_cos321_25_students_formula_swap_and_reconcile(client: TestClient):
     assert r_fin_ok.status_code == 200
     assert r_fin_ok.json()["status"] == "finalized"
 
-    # Export all 5 Excel + 2 DOCX + ZIP for 3-CLO COS321!
-    for kind in ("tinh_clo", "bm02b", "bm04", "bm05ab", "bm06", "rubric_docx", "so_theo_doi_docx", "zip"):
+    # Export all 5 Excel + 2 DOCX + 1 PDF + ZIP for 3-CLO COS321!
+    for kind in ("tinh_clo", "bm02b", "bm04", "bm05ab", "bm06", "rubric_docx", "rubric_pdf", "so_theo_doi_docx", "zip"):
         rx = client.get(f"/api/v1/batches/{bid}/export/{kind}", headers=headers)
         assert rx.status_code == 200, f"Export {kind} failed: {rx.text}"
         assert len(rx.content) > 1000
@@ -258,12 +309,16 @@ def test_cos321_25_students_formula_swap_and_reconcile(client: TestClient):
             assert "TongHop_CLO" in wb.sheetnames
             assert "MROUND" in str(wb["Bang1_QT"]["L5"].value)
             assert "COUNTIF" in str(wb["TongHop_CLO"]["E33"].value)
+        elif kind == "rubric_pdf":
+            pdoc = pymupdf.open(stream=rx.content, filetype="pdf")
+            assert pdoc.page_count >= 1
         elif kind == "so_theo_doi_docx":
             d = docx.Document(io.BytesIO(rx.content))
-            assert len(d.tables) >= 3
+            assert len(d.tables) >= 4
+            assert len(d.inline_shapes) >= 1
         elif kind == "zip":
             with zipfile.ZipFile(io.BytesIO(rx.content)) as zf:
-                assert len(zf.namelist()) == 7
+                assert len(zf.namelist()) == 8
     _assert_clean_bm04_and_bm05(client, bid, headers, n=25, expected_t2_sum="=SUM(D32:D38)")
 
 

@@ -26,6 +26,7 @@ from excel_exporter import (  # noqa: E402
     export_bm06,
     export_tinh_clo,
 )
+from pdf_exporter import export_rubric_pdf  # noqa: E402
 
 app = FastAPI(title="QT06 Export Service", version="1.0.0")
 
@@ -54,6 +55,8 @@ def build_export_artifact(batch: dict[str, Any], kind: str) -> tuple[str, str, b
         return f"2024_BM06_QT06_DBCL_Danh_gia_CDR_HP_{code}_{cls}.xlsx", xlsx_mime, export_bm06(batch)
     if k == "rubric_docx":
         return f"Rubric_{code}_{cls}.docx", docx_mime, export_rubric_docx(batch)
+    if k in ("rubric_pdf", "pdf"):
+        return f"[{code}]_Rubric_HP_{cls}.pdf", "application/pdf", export_rubric_pdf(batch)
     if k == "so_theo_doi_docx":
         return f"So_theo_doi_KTDG_{code}_{cls}.docx", docx_mime, export_so_theo_doi_docx(batch)
     if k == "zip":
@@ -64,6 +67,7 @@ def build_export_artifact(batch: dict[str, Any], kind: str) -> tuple[str, str, b
             f"2024_BM05a,b_QT06_DBCL_Tong_hop_du_lieu_diem_{code}_{cls}.xlsx": export_bm05ab(batch),
             f"2024_BM06_QT06_DBCL_Danh_gia_CDR_HP_{code}_{cls}.xlsx": export_bm06(batch),
             f"Rubric_{code}_{cls}.docx": export_rubric_docx(batch),
+            f"[{code}]_Rubric_HP_{cls}.pdf": export_rubric_pdf(batch),
             f"So_theo_doi_KTDG_{code}_{cls}.docx": export_so_theo_doi_docx(batch),
         }
         buf = io.BytesIO()

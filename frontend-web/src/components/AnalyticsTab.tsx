@@ -49,13 +49,14 @@ interface AnalyticsTabProps {
 }
 
 const EXPORT_BUTTONS: Array<{ kind: string; label: string; primary?: boolean }> = [
-  { kind: "zip", label: "Trọn bộ ZIP (5 Excel + 2 Word)", primary: true },
+  { kind: "zip", label: "Trọn bộ ZIP (5 Excel + 2 Word + 1 PDF)", primary: true },
   { kind: "tinh_clo", label: "TinhDiemCLO.xlsx" },
   { kind: "bm02b", label: "BM02b" },
   { kind: "bm04", label: "BM04" },
   { kind: "bm05ab", label: "BM05a,b" },
   { kind: "bm06", label: "BM06" },
   { kind: "rubric_docx", label: "Rubric.docx" },
+  { kind: "rubric_pdf", label: "Rubric.pdf" },
   { kind: "so_theo_doi_docx", label: "Sổ theo dõi.docx" },
 ];
 
@@ -332,7 +333,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         <Card.Content>
           <Box direction="vertical" gap="SP2">
             <Text size="small" weight="bold">
-              Xuất Trọn Bộ Hồ Sơ QT06 (1-Click Export — Live Excel Formulas &amp; DOCX)
+              Xuất Trọn Bộ Hồ Sơ QT06 (1-Click Export — 5 Excel + 2 Word + 1 PDF)
             </Text>
             <Box direction="horizontal" gap="SP1" flexWrap="wrap">
               {EXPORT_BUTTONS.map((btn) => (
