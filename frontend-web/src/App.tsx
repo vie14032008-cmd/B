@@ -87,6 +87,15 @@ export const App: React.FC = () => {
     }
   }, [user, loadScopedWorkspace]);
 
+  // Auto-dismiss transient toast notifications while preserving manual close
+  useEffect(() => {
+    if (!banner) return;
+    const delayMs =
+      banner.skin === "danger" ? 8000 : banner.skin === "warning" ? 6000 : 4000;
+    const timer = window.setTimeout(() => setBanner(null), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [banner]);
+
   // Silent SSE live sync when authenticated (no UI debug bars)
   useEffect(() => {
     if (!user) return;
@@ -280,7 +289,7 @@ export const App: React.FC = () => {
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Không thể mở Batch #${batchId}: ${
+        text: `Không thể mở Đợt #${batchId}: ${
           err instanceof Error ? err.message : "Lỗi truy cập"
         }`,
       });
@@ -330,12 +339,12 @@ export const App: React.FC = () => {
       setBatches(bRes.data);
       setBanner({
         skin: "success",
-        text: `Đã Chốt (Finalize) Batch #${batchId} thành công! Sẵn sàng xuất hồ sơ QT06.`,
+        text: `Đã Chốt hồ sơ điểm Đợt #${batchId} thành công! Sẵn sàng xuất biểu mẫu QT06.`,
       });
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Không thể Chốt (Finalize) Batch #${batchId}: ${
+        text: `Không thể Chốt hồ sơ Đợt #${batchId}: ${
           err instanceof Error ? err.message : "Còn chênh lệch chưa đối soát"
         }`,
       });
@@ -354,7 +363,7 @@ export const App: React.FC = () => {
     } else {
       setBanner({
         skin: "success",
-        text: `Đang tải xuống biểu mẫu '${kind}' từ Batch #${batchId}.`,
+        text: `Đang tải xuống biểu mẫu '${kind}' từ Đợt #${batchId}.`,
       });
     }
   };
@@ -383,7 +392,7 @@ export const App: React.FC = () => {
       setSelectedCourseCode("AUTO");
       setBanner({
         skin: "standard",
-        text: `Học phần ${subject.code} — ${subject.name} đã bật chế độ Tự động nhận diện (Auto-Detect): hãy tải lên tệp Excel/ZIP bất kỳ ở tab Không gian Giảng viên.`,
+        text: `Học phần ${subject.code} — ${subject.name} đã bật chế độ Tự động nhận diện: hãy tải lên tệp Excel hoặc gói hồ sơ ZIP của môn học.`,
       });
     }
     setActiveTabId(2);
@@ -498,18 +507,6 @@ export const App: React.FC = () => {
 
         <Page.Content>
           <Box direction="vertical" gap="SP3" paddingBottom="SP6">
-            {banner && (
-              <SectionHelper
-                skin={banner.skin}
-                size="small"
-                showCloseButton
-                onClose={() => setBanner(null)}
-                fullWidth
-              >
-                {banner.text}
-              </SectionHelper>
-            )}
-
             {activeTabId === 1 && (
               <ShowcaseTab
                 courses={courses}
@@ -563,6 +560,19 @@ export const App: React.FC = () => {
           </Box>
         </Page.Content>
       </Page>
+      {banner && (
+        <div className="qt06-toast-anchor" role="status" aria-live="polite">
+          <SectionHelper
+            skin={banner.skin}
+            size="small"
+            showCloseButton
+            onClose={() => setBanner(null)}
+            fullWidth
+          >
+            {banner.text}
+          </SectionHelper>
+        </div>
+      )}
     </div>
   );
 };

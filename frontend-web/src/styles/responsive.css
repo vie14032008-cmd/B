@@ -220,6 +220,29 @@ body,
   min-width: 0;
 }
 
+.qt06-toast-anchor {
+  position: fixed;
+  right: 20px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 9999;
+  width: min(420px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+  animation: qt06ToastIn 180ms ease-out;
+}
+
+@keyframes qt06ToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (max-width: 480px) {
   .qt06-hutech-brand-bar {
     padding: 8px 12px;
@@ -229,5 +252,10 @@ body,
   }
   .qt06-hero-surface {
     padding: 16px !important;
+  }
+  .qt06-toast-anchor {
+    right: 16px;
+    left: 16px;
+    width: auto;
   }
 }

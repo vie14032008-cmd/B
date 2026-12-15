@@ -60,6 +60,19 @@ const EXPORT_BUTTONS: Array<{ kind: string; label: string; primary?: boolean }> 
   { kind: "so_theo_doi_docx", label: "Sổ theo dõi.docx" },
 ];
 
+function getBatchStatusBadgeLabel(status: string): string {
+  switch (status) {
+    case "finalized":
+      return "Đã chốt sổ";
+    case "calculated":
+      return "Đã tính điểm";
+    case "reconciling":
+      return "Cần đối soát";
+    default:
+      return "Nháp";
+  }
+}
+
 export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   batch,
   busy,
@@ -191,7 +204,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           .map(([k, v]) => `${k}=${row.raw_scores[k] ?? "V"} (${v})`)
           .join(" | ");
         return (
-          <Tooltip content={fullTrace || "Không có cell trace"} maxWidth={360}>
+          <Tooltip content={fullTrace || "Không có vị trí ô nguồn"} maxWidth={360}>
             <Box direction="horizontal" gap="SP1" verticalAlign="middle">
               <InfoCircle />
               <Text size="tiny" ellipsis>
@@ -203,7 +216,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       },
     },
     {
-      title: "QT (App / Excel)",
+      title: "QT (Hệ thống / Tệp GV)",
       width: "120px",
       render: (row) => (
         <Box direction="vertical">
@@ -217,7 +230,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       ),
     },
     {
-      title: "CK (App / Excel)",
+      title: "CK (Hệ thống / Tệp GV)",
       width: "120px",
       render: (row) => (
         <Box direction="vertical">
@@ -309,14 +322,14 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       <Card>
         <Card.Header
           title={`${batch.course_code} — ${batch.course_name} (Lớp ${batch.class_code})`}
-          subtitle={`Nguồn: ${batch.source_filename} · Batch #${batch.id}`}
+          subtitle={`Nguồn: ${batch.source_filename} · Đợt #${batch.id}`}
           suffix={
             <Box direction="horizontal" gap="SP2" verticalAlign="middle" flexWrap="wrap">
               <Badge
                 skin={batch.status === "finalized" ? "success" : "standard"}
                 uppercase={false}
               >
-                {batch.status === "finalized" ? "Đã chốt (Finalized)" : `Trạng thái: ${batch.status}`}
+                {getBatchStatusBadgeLabel(batch.status)}
               </Badge>
               <Button
                 size="small"
@@ -324,7 +337,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                 disabled={busy || batch.status === "finalized"}
                 onClick={() => void onFinalize(batch.id)}
               >
-                {batch.status === "finalized" ? "Đã Chốt Sổ Điểm" : "Chốt Bảng Điểm (Finalize)"}
+                {batch.status === "finalized" ? "Đã Chốt Sổ Điểm" : "Chốt Hồ Sơ Điểm"}
               </Button>
             </Box>
           }
@@ -333,7 +346,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         <Card.Content>
           <Box direction="vertical" gap="SP2">
             <Text size="small" weight="bold">
-              Xuất Trọn Bộ Hồ Sơ QT06 (1-Click Export — 5 Excel + 2 Word + 1 PDF)
+              Xuất Trọn Bộ Hồ Sơ QT06 (5 Excel + 2 Word + 1 PDF)
             </Text>
             <Box direction="horizontal" gap="SP1" flexWrap="wrap">
               {EXPORT_BUTTONS.map((btn) => (
@@ -378,7 +391,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       ))}
 
       {batch.warnings.length > 0 && (
-        <SectionHelper skin="warning" title="Cảnh báo kiểm tra dữ liệu (Validation)" fullWidth>
+        <SectionHelper skin="warning" title="Cảnh báo kiểm tra dữ liệu" fullWidth>
           <Box direction="vertical" gap="SP1">
             {batch.warnings.map((w, i) => (
               <Text key={i} size="small">
@@ -402,7 +415,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               {
                 value: batch.summary.average_score.toFixed(2),
                 description: "Điểm TB Học phần",
-                descriptionInfo: "Tính theo Decimal ROUND_HALF_UP",
+                descriptionInfo: "Tính theo quy chuẩn làm tròn QT06",
               },
               {
                 value: `${cloPassCount}/${cloList.length}`,
@@ -412,7 +425,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               {
                 value: String(batch.summary.discrepancy_count),
                 description: "Sinh viên chênh lệch",
-                descriptionInfo: "Khác biệt giữa điểm App tính và giá trị Excel",
+                descriptionInfo: "Khác biệt giữa hệ thống tính và tệp Excel giảng viên",
               },
             ]}
           />
@@ -423,7 +436,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       <div className="qt06-grid-2col">
         <Card>
           <Card.Header
-            title="Mức độ Đạt Chuẩn Đầu Ra (CLO Attainment vs Ngưỡng 70%)"
+            title="Mức độ Đạt Chuẩn Đầu Ra (Ngưỡng ≥ 70%)"
             subtitle="Mỗi sinh viên cần đạt ≥ 60% điểm tối đa CLO; lớp đạt chuẩn khi ≥ 70% SV đạt"
           />
           <Card.Divider />
@@ -555,7 +568,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       {batch.decisions.length > 0 && (
         <Card>
           <Card.Header
-            title="Nhật ký Quyết định Đối soát (Audit Trail)"
+            title="Nhật ký Quyết định Đối soát"
             subtitle="Ghi nhận đầy đủ người quyết định, giá trị chọn và lý do"
           />
           <Card.Divider />

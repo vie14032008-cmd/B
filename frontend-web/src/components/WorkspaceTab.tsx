@@ -13,6 +13,7 @@ import {
   Table,
   TableToolbar,
   Text,
+  TextButton,
   listItemSelectBuilder,
 } from "@wix/design-system";
 import type { TableColumn } from "@wix/design-system";
@@ -63,11 +64,24 @@ const DEMO_TRIGGERS: Array<{
   title: string;
   subtitle: string;
 }> = [
-  { code: "CMP6086", title: "Demo Input_CMP6086", subtitle: "10 SV · Rubric QT/CK · Làm tròn kép" },
-  { code: "COS120", title: "Demo Input_COS120", subtitle: "51 SV · Bài 1..4 cộng raw · 25DTHB3" },
-  { code: "COS321", title: "Demo Input_COS321", subtitle: "25 SV · 100% QT · Lỗi L10 & Vắng 'V'" },
-  { code: "CMP1048", title: "Demo CMP1048", subtitle: "29 SV · PRE_TC1 tách CLO2 + CLO4" },
+  { code: "CMP6086", title: "Dữ liệu mẫu CMP6086", subtitle: "10 SV · Đánh giá QT/CK · Làm tròn 0.5" },
+  { code: "COS120", title: "Dữ liệu mẫu COS120", subtitle: "51 SV · Cộng điểm Bài 1..4 · Lớp 25DTHB3" },
+  { code: "COS321", title: "Dữ liệu mẫu COS321", subtitle: "25 SV · 100% QT · Cảnh báo công thức & Vắng 'V'" },
+  { code: "CMP1048", title: "Dữ liệu mẫu CMP1048", subtitle: "29 SV · Tiêu chí tách CLO2 & CLO4" },
 ];
+
+function getBatchStatusLabel(status: string): string {
+  switch (status) {
+    case "finalized":
+      return "Đã chốt";
+    case "calculated":
+      return "Đã tính";
+    case "reconciling":
+      return "Cần đối soát";
+    default:
+      return "Nháp";
+  }
+}
 
 export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
   user,
@@ -86,6 +100,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
   const [classCode, setClassCode] = useState("26DKHA1");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [inferWizard, setInferWizard] = useState<InferWizardState | null>(null);
+  const [showSampleDatasets, setShowSampleDatasets] = useState(false);
 
   const isManagerRole =
     user.role === "dept_head" ||
@@ -142,9 +157,9 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
     () => [
       listItemSelectBuilder({
         id: "AUTO",
-        title: "AUTO — Tự động nhận diện Môn mới (Auto-Detect)",
-        subtitle: "Phân tích tự động mọi môn học không cần lưu mẫu trước",
-        label: "Tự động nhận diện Môn mới (Auto-Detect)",
+        title: "Tự động nhận diện mọi học phần (Không cần mẫu trước)",
+        subtitle: "Phân tích tự động cấu trúc cột điểm từ Excel hoặc gói hồ sơ ZIP",
+        label: "Tự động nhận diện mọi học phần",
       }),
       ...courses.map((c) =>
         listItemSelectBuilder({
@@ -160,7 +175,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
 
   const batchColumns: TableColumn<BatchListItemDTO>[] = [
     {
-      title: "Batch",
+      title: "Đợt",
       width: "68px",
       render: (row) => (
         <Text size="small" weight="bold">
@@ -221,7 +236,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
           </Badge>
           {row.anomaly_count > 0 && (
             <Badge size="small" skin="danger" uppercase={false}>
-              {row.anomaly_count} anomaly
+              {row.anomaly_count} cảnh báo
             </Badge>
           )}
         </Box>
@@ -229,14 +244,14 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
     },
     {
       title: "Trạng thái",
-      width: "104px",
+      width: "112px",
       render: (row) => (
         <Badge
           size="small"
           skin={row.status === "finalized" ? "success" : "standard"}
           uppercase={false}
         >
-          {row.status === "finalized" ? "Đã chốt" : row.status}
+          {getBatchStatusLabel(row.status)}
         </Badge>
       ),
     },
@@ -295,28 +310,36 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
 
   return (
     <Box direction="vertical" gap="SP4" className="qt06-responsive-container">
-      {/* Role Scope & Governance Banner */}
-      <SectionHelper
-        skin="standard"
-        title={`Phạm vi dữ liệu & Quản trị — ${scopeInfo.badge}`}
-        fullWidth
+      {/* Compact Role Scope Bar */}
+      <Box
+        padding="SP2 SP3"
+        backgroundColor="D70"
+        borderRadius="8px"
+        direction="horizontal"
+        align="space-between"
+        verticalAlign="middle"
+        flexWrap="wrap"
+        gap="SP2"
       >
-        <Box direction="vertical" gap="SP1">
+        <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
+          <Badge size="small" skin="standard" uppercase={false}>
+            {scopeInfo.badge}
+          </Badge>
           <Text size="small">{scopeInfo.text}</Text>
-          <Box direction="horizontal" gap="SP1" flexWrap="wrap">
-            {user.faculty_name && (
-              <Badge size="small" skin="neutralStandard" uppercase={false}>
-                {user.faculty_name}
-              </Badge>
-            )}
-            {user.department_name && (
-              <Badge size="small" skin="neutral" uppercase={false}>
-                {user.department_name}
-              </Badge>
-            )}
-          </Box>
         </Box>
-      </SectionHelper>
+        <Box direction="horizontal" gap="SP1" flexWrap="wrap">
+          {user.faculty_name && (
+            <Badge size="small" skin="neutralStandard" uppercase={false}>
+              {user.faculty_name}
+            </Badge>
+          )}
+          {user.department_name && (
+            <Badge size="small" skin="neutral" uppercase={false}>
+              {user.department_name}
+            </Badge>
+          )}
+        </Box>
+      </Box>
 
       {/* Course Selector + Upload + 4 Demo Triggers */}
       <div className="qt06-grid-2col">
@@ -348,10 +371,9 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
 
               {selectedCourseCode === "AUTO" && (
                 <SectionHelper skin="standard" size="small" fullWidth>
-                  Chế độ <strong>Zero-Template Auto-Detect</strong> đang bật: tải lên bất kỳ
-                  tệp bảng điểm <code>.xlsx</code> hoặc gói <code>.zip</code> nào (kể cả môn
-                  hoàn toàn mới, số CLO 2..6+, tỷ trọng 40/60, 30/70, 50/50 hay 100% QT).
-                  Hệ thống tự suy luận schema từ tiêu đề cột, công thức Excel và đề cương PDF/Word.
+                  Chế độ <strong>Tự nhận diện mọi môn học</strong> đang bật: tải lên bất kỳ tệp
+                  bảng điểm <code>.xlsx</code> hoặc gói hồ sơ <code>.zip</code> nào (từ 2 đến 6+ CLO,
+                  mọi tỷ trọng QT/CK). Hệ thống tự phân tích tiêu đề cột, công thức và đề cương.
                 </SectionHelper>
               )}
 
@@ -365,7 +387,9 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                       CK: {Math.round(selectedCourse.ck_weight * 100)}%
                     </Badge>
                     <Badge skin="neutral" uppercase={false}>
-                      Làm tròn: {selectedCourse.rounding_mode}
+                      {selectedCourse.rounding_mode === "mround_0.5"
+                        ? "Làm tròn 0.5"
+                        : "Làm tròn 0.1"}
                     </Badge>
                     <Badge skin="neutralSuccess" uppercase={false}>
                       Ngưỡng: SV ≥60% / Lớp ≥70%
@@ -380,10 +404,12 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                       const splits = Object.entries(cr.clo_splits)
                         .map(([k, v]) => `${k}: ${Math.round(v * 100)}%`)
                         .join(", ");
+                      const modeText =
+                        cr.scoring_mode === "additive" ? "Cộng điểm" : "Thang 10";
                       return (
                         <Text key={cr.key} size="tiny">
-                          • <strong>{cr.key}</strong> ({cr.component}, {Math.round(cr.weight_hp * 100)}% HP, max {cr.max_raw},{" "}
-                          {cr.scoring_mode}) → {splits || "Ngoài CLO"}
+                          • <strong>{cr.key}</strong> ({cr.component}, {Math.round(cr.weight_hp * 100)}% HP, tối đa {cr.max_raw},{" "}
+                          {modeText}) → {splits || "Ngoài CLO"}
                         </Text>
                       );
                     })}
@@ -401,8 +427,8 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
 
         <Card>
           <Card.Header
-            title="Nạp Bảng điểm (.xlsx / .zip) hoặc Demo Thực tế"
-            subtitle="Hỗ trợ cả bảng điểm đơn lẻ lẫn trọn gói .zip chứa DCCT, Rubric, Khung đề"
+            title="Nạp Bảng điểm (.xlsx) hoặc Gói Hồ sơ (.zip)"
+            subtitle="Hỗ trợ tệp điểm đơn lẻ lẫn trọn gói hồ sơ môn học (Đề cương, Rubric, Khung đề)"
           />
           <Card.Divider />
           <Card.Content>
@@ -430,7 +456,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                       disabled={busy}
                       onClick={openFileUploadDialog}
                     >
-                      Tải lên .xlsx / .zip ({selectedCourseCode})
+                      Tải lên .xlsx / .zip ({selectedCourseCode === "AUTO" ? "Tự nhận diện" : selectedCourseCode})
                     </Button>
                   )}
                 </FileUpload>
@@ -447,7 +473,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                       disabled={busy}
                       onClick={openFileUploadDialog}
                     >
-                      Phân tích cấu trúc trước (Wizard)
+                      Kiểm tra cấu trúc trước khi tính
                     </Button>
                   )}
                 </FileUpload>
@@ -461,52 +487,59 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
 
               <Divider />
               {visibleDemoTriggers.length > 0 ? (
-                <>
-                  <Text size="small" weight="bold">
-                    Kích hoạt nhanh Bộ dữ liệu Thực tế trong phạm vi của bạn
-                  </Text>
-                  <div className="qt06-grid-2col">
-                    {visibleDemoTriggers.map((d) => (
-                      <Box
-                        key={d.code}
-                        padding="SP2"
-                        backgroundColor="D70"
-                        borderRadius="8px"
-                        direction="vertical"
-                        gap="SP1"
-                      >
-                        <Text size="small" weight="bold">
-                          {d.title}
-                        </Text>
-                        <Text size="tiny" secondary>
-                          {d.subtitle}
-                        </Text>
-                        <Button
-                          size="tiny"
-                          priority="secondary"
-                          prefixIcon={<Sparkles />}
-                          disabled={busy}
-                          onClick={() => {
-                            onSelectCourse(d.code);
-                            void onTriggerDemo(d.code);
-                          }}
+                <Box direction="vertical" gap="SP2">
+                  <TextButton
+                    size="small"
+                    onClick={() => setShowSampleDatasets((v) => !v)}
+                  >
+                    {showSampleDatasets
+                      ? `Ẩn bộ dữ liệu mẫu kiểm thử (${visibleDemoTriggers.length} học phần)`
+                      : `Dùng bộ dữ liệu mẫu kiểm thử (${visibleDemoTriggers.length} học phần)`}
+                  </TextButton>
+                  {showSampleDatasets && (
+                    <div className="qt06-grid-2col">
+                      {visibleDemoTriggers.map((d) => (
+                        <Box
+                          key={d.code}
+                          padding="SP2"
+                          backgroundColor="D70"
+                          borderRadius="8px"
+                          direction="vertical"
+                          gap="SP1"
                         >
-                          Chạy {d.code}
-                        </Button>
-                      </Box>
-                    ))}
-                  </div>
-                </>
+                          <Text size="small" weight="bold">
+                            {d.title}
+                          </Text>
+                          <Text size="tiny" secondary>
+                            {d.subtitle}
+                          </Text>
+                          <Button
+                            size="tiny"
+                            priority="secondary"
+                            prefixIcon={<Sparkles />}
+                            disabled={busy}
+                            onClick={() => {
+                              onSelectCourse(d.code);
+                              void onTriggerDemo(d.code);
+                            }}
+                          >
+                            Chạy mẫu {d.code}
+                          </Button>
+                        </Box>
+                      ))}
+                    </div>
+                  )}
+                </Box>
               ) : (
                 <SectionHelper
                   skin="standard"
-                  title="Chế độ Zero-Template Upload & Auto-Infer Wizard"
+                  title="Tải lên bảng điểm hoặc gói hồ sơ bất kỳ"
                   fullWidth
                 >
-                  Tài khoản giảng viên mới đăng ký có toàn quyền tải lên tệp bảng điểm{" "}
-                  <code>.xlsx</code> hoặc trọn gói <code>.zip</code> của bất kỳ học phần nào.
-                  Chọn <strong>Tự động nhận diện (AUTO)</strong> hoặc{" "}
-                  <strong>Phân tích cấu trúc trước (Wizard)</strong> ở trên để hệ thống suy luận
+                  Bạn có thể tải lên tệp bảng điểm <code>.xlsx</code> hoặc gói hồ sơ{" "}
+                  <code>.zip</code> của mọi học phần. Chọn{" "}
+                  <strong>Tự động nhận diện mọi học phần</strong> hoặc{" "}
+                  <strong>Kiểm tra cấu trúc trước khi tính</strong> ở trên để hệ thống phân tích
                   cột điểm và CLO ngay lập tức.
                 </SectionHelper>
               )}
@@ -557,7 +590,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
               </div>
             ) : (
               <Text size="small" secondary>
-                Batch được nạp từ tệp bảng điểm đơn lẻ ({activeBatch.source_filename}).
+                Đợt đánh giá được nạp từ tệp bảng điểm đơn lẻ ({activeBatch.source_filename}).
               </Text>
             )}
           </Card.Content>
@@ -570,11 +603,11 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
           <Card.Content>
             <Box direction="vertical" gap="SP2" align="center" padding="SP5">
               <Text size="medium" weight="bold">
-                Chưa có đợt nhập điểm nào trong phạm vi của bạn
+                Chưa có đợt đánh giá nào trong phạm vi của bạn
               </Text>
               <Text size="small" secondary>
                 Hãy tải lên tệp bảng điểm <code>.xlsx</code> hoặc gói hồ sơ <code>.zip</code> ở
-                khung phía trên (hoặc chọn phân tích bằng Auto-Infer Wizard) để bắt đầu tính CLO.
+                khung phía trên để bắt đầu tính điểm CLO.
               </Text>
             </Box>
           </Card.Content>
@@ -587,12 +620,12 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                 <TableToolbar.Title>
                   <Box direction="horizontal" gap="SP1" verticalAlign="middle">
                     <Checklist />
-                    <span>Lịch sử Đợt nhập điểm</span>
+                    <span>Lịch sử Đợt đánh giá CLO</span>
                   </Box>
                 </TableToolbar.Title>
               </TableToolbar.ItemGroup>
               <TableToolbar.ItemGroup position="end">
-                <TableToolbar.Label>{batches.length} batch</TableToolbar.Label>
+                <TableToolbar.Label>{batches.length} đợt</TableToolbar.Label>
               </TableToolbar.ItemGroup>
             </TableToolbar>
             <div className="qt06-table-scroll qt06-table-scroll--wide">

@@ -64,7 +64,7 @@ export const CourseInferWizardModal: React.FC<CourseInferWizardModalProps> = ({
     >
       {inferWizard && (
         <CustomModalLayout
-          title={`Universal Auto-Infer Wizard — ${inferWizard.draft.code}`}
+          title={`Kiểm tra & Xác nhận Cấu trúc Học phần — ${inferWizard.draft.code}`}
           subtitle={`Phát hiện ${inferWizard.inferResult.student_count} sinh viên · Tệp: ${inferWizard.file.name}`}
           width="min(840px, 94vw)"
           maxHeight="85dvh"

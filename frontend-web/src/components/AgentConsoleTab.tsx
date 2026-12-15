@@ -71,7 +71,7 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
       id: "welcome",
       role: "assistant",
       content:
-        "Xin chào! Tôi là Trợ lý Học vụ & Kiểm toán AI QT06 của HUTECH. Tôi hoạt động hoàn toàn theo phạm vi dữ liệu được phân quyền và luôn đối chiếu trực tiếp từ động cơ tính Decimal để bảo đảm độ chính xác tuyệt đối.",
+        "Xin chào! Tôi là Trợ lý Học vụ & Kiểm toán AI QT06 của HUTECH. Tôi hoạt động hoàn toàn theo phạm vi dữ liệu được phân quyền và luôn đối chiếu trực tiếp từ dữ liệu điểm đã kiểm toán và quy chế QT06/ĐBCL.",
     },
   ]);
 
@@ -93,7 +93,7 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
       return {
         title: `Phạm vi Ban Chủ nhiệm Khoa (${user.faculty_name || user.faculty_code || "Khoa"})`,
         summary:
-          "AI hỗ trợ giám sát toàn bộ các lớp thuộc Khoa, thống kê tỷ lệ hoàn tất (Finalized), chỉ ra các lớp có chênh lệch mở hoặc CLO dưới ngưỡng 70% để chỉ đạo khắc phục kịp thời.",
+          "AI hỗ trợ giám sát toàn bộ các lớp thuộc Khoa, thống kê tỷ lệ hoàn tất (Đã chốt sổ), chỉ ra các lớp có chênh lệch mở hoặc CLO dưới ngưỡng 70% để chỉ đạo khắc phục kịp thời.",
         prompts: [
           "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
           "Kiểm tra điều kiện chốt nộp Khoa",

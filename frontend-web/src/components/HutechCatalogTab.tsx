@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Card,
-  Divider,
   Dropdown,
   Heading,
   Search,
@@ -188,7 +187,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
           </Badge>
         ) : (
           <Badge size="small" skin="neutralLight" uppercase={false}>
-            Auto-Detect AI
+            Tự nhận diện môn
           </Badge>
         ),
     },
@@ -203,7 +202,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
           prefixIcon={row.qt06_supported ? <Sparkles /> : <UploadExport />}
           onClick={() => onOpenSubjectInQt06(row)}
         >
-          {row.qt06_supported ? "Nạp mẫu / Mở QT06" : "Mở Zero-Template"}
+          {row.qt06_supported ? "Mở tính CLO" : "Tính CLO cho môn này"}
         </Button>
       ),
     },
@@ -249,44 +248,6 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
                 </Badge>
               </Box>
             </Box>
-
-            <Divider />
-
-            <div className="qt06-grid-auto">
-              {HUTECH_SCHOOL_INFO.campuses.map((cp) => (
-                <Box
-                  key={cp.name}
-                  padding="SP2"
-                  backgroundColor="D70"
-                  borderRadius="8px"
-                  direction="vertical"
-                  gap="SP1"
-                >
-                  <Text size="small" weight="bold">
-                    {cp.name}
-                  </Text>
-                  <Text size="tiny" secondary>
-                    {cp.address}
-                  </Text>
-                </Box>
-              ))}
-              <Box
-                padding="SP2"
-                backgroundColor="D70"
-                borderRadius="8px"
-                direction="vertical"
-                gap="SP1"
-              >
-                <Text size="small" weight="bold">
-                  Bộ nhận diện ĐBCL HUTECH
-                </Text>
-                <Text size="tiny" secondary>
-                  Blue {HUTECH_SCHOOL_INFO.colors.blue} · Gold{" "}
-                  {HUTECH_SCHOOL_INFO.colors.gold} · Red{" "}
-                  {HUTECH_SCHOOL_INFO.colors.red}
-                </Text>
-              </Box>
-            </div>
           </Box>
         </Card.Content>
       </Card>
