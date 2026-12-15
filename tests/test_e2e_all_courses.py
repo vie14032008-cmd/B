@@ -191,9 +191,23 @@ def test_cmp6086_xlsx_and_zip_match_golden(client: TestClient):
 
     r_bundle = client.get(f"/api/v1/batches/{bid}/export/zip", headers=headers)
     assert r_bundle.status_code == 200
+    assert "CMP6086_BM_QT06_TinhCLO.zip" in r_bundle.headers.get("content-disposition", "")
     with zipfile.ZipFile(io.BytesIO(r_bundle.content)) as zf:
-        assert len(zf.namelist()) == 8
-        assert any(name.endswith(".pdf") for name in zf.namelist())
+        names = zf.namelist()
+        assert len(names) == 8
+        assert all(name.startswith("CMP6086_BM_QT06_TinhCLO/") for name in names)
+        assert not any("__MACOSX" in name or ".DS_Store" in name for name in names)
+        expected_files = {
+            "CMP6086_BM_QT06_TinhCLO/CMP6086_Tinh diem CLO (Bang 1, Bang 2, Tong hop).xlsx",
+            "CMP6086_BM_QT06_TinhCLO/2024_BM02b_QT06_DBCL_KH danh gia CDR CTDT_CMP6086.xlsx",
+            "CMP6086_BM_QT06_TinhCLO/2024_BM04_QT06_DBCL_Tong hop KTDG dap ung CDR HP_CMP6086.xlsx",
+            "CMP6086_BM_QT06_TinhCLO/2024_BM05a,b_QT06_DBCL_Tong hop du lieu diem cac bai KTDG HP_CMP6086.xlsx",
+            "CMP6086_BM_QT06_TinhCLO/2024_BM06_QT06_DBCL_Danh gia CDR HP_CMP6086.xlsx",
+            "CMP6086_BM_QT06_TinhCLO/[CMP6086] Rubric HP Nhap mon nganh Khoa hoc du lieu.docx",
+            "CMP6086_BM_QT06_TinhCLO/[CMP6086] Rubric HP Nhap mon nganh Khoa hoc du lieu.pdf",
+            "CMP6086_BM_QT06_TinhCLO/[CMP6086] So theo doi kiem tra danh gia Nhap mon nganh Khoa hoc du lieu.docx",
+        }
+        assert set(names) == expected_files
 
 
 def test_cos120_51_students_and_anomalies(client: TestClient):
