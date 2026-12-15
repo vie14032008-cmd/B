@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import io
 import os
+import re
+from copy import copy
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import openpyxl
+from openpyxl.cell.cell import MergedCell
+from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from services.shared.course_presets import resolve_course_preset
@@ -42,31 +47,149 @@ def get_templates_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "Project" / "excel_templates"
 
 
+@lru_cache(maxsize=16)
+def _load_template_bytes(path_str: str) -> bytes:
+    """Cache raw Excel template bytes in memory to eliminate repeated disk I/O."""
+    return Path(path_str).read_bytes()
+
+
+def _open_template_workbook(filename: str) -> openpyxl.Workbook:
+    tpl = get_templates_dir() / filename
+    wb = openpyxl.load_workbook(io.BytesIO(_load_template_bytes(str(tpl))))
+    _strip_external_links(wb)
+    return wb
+
+
+def _save_and_close(wb: openpyxl.Workbook) -> bytes:
+    buf = io.BytesIO()
+    try:
+        wb.save(buf)
+        return buf.getvalue()
+    finally:
+        wb.close()
+
+
 def _strip_external_links(wb: openpyxl.Workbook) -> None:
     if hasattr(wb, "_external_links"):
         wb._external_links = []
 
 
-def _unmerge_rows(ws, min_row: int, max_row: int) -> None:
-    to_unmerge = [
-        str(rng)
+def _clear_cell_safe(ws, row: int, col: int) -> None:
+    cell = ws.cell(row, col)
+    if not isinstance(cell, MergedCell):
+        cell.value = None
+
+
+def _copy_row_style(ws, src_row: int, dst_row: int, max_col: int) -> None:
+    if src_row in ws.row_dimensions and ws.row_dimensions[src_row].height is not None:
+        ws.row_dimensions[dst_row].height = ws.row_dimensions[src_row].height
+    for c in range(1, max_col + 1):
+        src = ws.cell(src_row, c)
+        dst = ws.cell(dst_row, c)
+        if src.has_style:
+            dst.font = copy(src.font)
+            dst.fill = copy(src.fill)
+            dst.border = copy(src.border)
+            dst.alignment = copy(src.alignment)
+            dst.number_format = src.number_format
+
+
+def _resize_rows_preserving_merges(
+    ws,
+    start_row: int,
+    needed: int,
+    template_capacity: int,
+    *,
+    skip_vertical_inside: bool = False,
+) -> int:
+    """Resize a block of template rows while preserving and shifting every merged cell range cleanly."""
+    template_end = start_row + template_capacity - 1
+    delta = needed - template_capacity
+    if delta == 0:
+        return 0
+
+    snapshot = [
+        (rng.min_col, rng.min_row, rng.max_col, rng.max_row)
         for rng in list(ws.merged_cells.ranges)
-        if not (rng.max_row < min_row or rng.min_row > max_row)
     ]
-    for rng in to_unmerge:
-        ws.unmerge_cells(rng)
+    start_row_horizontal_patterns = [
+        (c1, c2)
+        for c1, r1, c2, r2 in snapshot
+        if r1 == start_row and r2 == start_row
+    ]
+
+    for rng in list(ws.merged_cells.ranges):
+        ws.unmerge_cells(str(rng))
+
+    style_cols = max(ws.max_column, 26)
+    if delta < 0:
+        ws.delete_rows(start_row + needed, -delta)
+    else:
+        ws.insert_rows(start_row + template_capacity, delta)
+        for r in range(start_row + template_capacity, start_row + needed):
+            _copy_row_style(ws, start_row, r, style_cols)
+
+    # Restore above-block merges, replicate start_row horizontal merges, and shift below-block merges
+    restored: list[tuple[int, int, int, int]] = []
+    for c1, r1, c2, r2 in snapshot:
+        if r2 < start_row:
+            restored.append((c1, r1, c2, r2))
+        elif r1 > template_end:
+            nr1, nr2 = r1 + delta, r2 + delta
+            if nr1 >= 1 and nr2 >= nr1:
+                restored.append((c1, nr1, c2, nr2))
+        elif r1 == r2:
+            # Handled via start_row_horizontal_patterns across 0..needed-1
+            continue
+        elif not skip_vertical_inside and r1 >= start_row and r2 <= template_end:
+            new_r2 = min(start_row + max(needed, 1) - 1, r2 + delta)
+            if new_r2 > r1 and needed > 0:
+                restored.append((c1, r1, c2, new_r2))
+
+    for r in range(start_row, start_row + needed):
+        for c1, c2 in start_row_horizontal_patterns:
+            restored.append((c1, r, c2, r))
+
+    for c1, r1, c2, r2 in restored:
+        try:
+            ws.merge_cells(start_row=r1, start_column=c1, end_row=r2, end_column=c2)
+        except Exception:
+            pass
+
+    return delta
 
 
-def _ensure_capacity(ws, start_row: int, needed: int, template_capacity: int) -> int:
-    if needed < template_capacity:
-        del_count = template_capacity - needed
-        ws.delete_rows(start_row + needed, del_count)
-        return -del_count
-    if needed > template_capacity:
-        extra = needed - template_capacity
-        ws.insert_rows(start_row + template_capacity, extra)
-        return extra
-    return 0
+_CELL_REF_RE = re.compile(r"(?<![A-Za-z0-9_])(\$?[A-Z]{1,3}\$?)(\d+)")
+
+
+def _shift_formula_rows(formula: str, threshold_row: int, delta: int) -> str:
+    if not formula or delta == 0:
+        return formula
+
+    def _repl(match: re.Match[str]) -> str:
+        col_part, row_str = match.group(1), match.group(2)
+        row_num = int(row_str)
+        if row_num >= threshold_row:
+            return f"{col_part}{max(1, row_num + delta)}"
+        return match.group(0)
+
+    return _CELL_REF_RE.sub(_repl, formula)
+
+
+def _shift_sheet_chart_refs(ws, threshold_row: int, delta: int) -> None:
+    if delta == 0:
+        return
+    for ch in getattr(ws, "_charts", []):
+        for ser in getattr(ch, "series", []):
+            val = getattr(ser, "val", None)
+            if val is not None and getattr(val, "numRef", None) is not None and val.numRef.f:
+                val.numRef.f = _shift_formula_rows(val.numRef.f, threshold_row, delta)
+            cat = getattr(ser, "cat", None)
+            if cat is not None:
+                if getattr(cat, "numRef", None) is not None and cat.numRef.f:
+                    cat.numRef.f = _shift_formula_rows(cat.numRef.f, threshold_row, delta)
+                if getattr(cat, "strRef", None) is not None and cat.strRef.f:
+                    cat.strRef.f = _shift_formula_rows(cat.strRef.f, threshold_row, delta)
 
 
 def _effective_values(st: dict[str, Any]) -> dict[str, float]:
@@ -105,7 +228,8 @@ def _populate_tinh_clo_component_sheet(
     ws.cell(4, 3, "Họ và")
     ws.cell(4, 4, "Tên")
     for idx, crit in enumerate(criteria, start=5):
-        ws.cell(4, idx, f"{crit.key}\n({int(round(crit.weight_hp * 100))}%)")
+        clos_str = ", ".join(crit.clo_splits.keys()) or "Ngoài CLO"
+        ws.cell(4, idx, f"{crit.key} - {crit.label} ({int(round(crit.weight_hp * 100))}%)\n{clos_str}")
     comp_col = 5 + len(criteria)
     ws.cell(4, comp_col, f"Điểm {comp_label}\n(MROUND 0.5)")
 
@@ -116,10 +240,16 @@ def _populate_tinh_clo_component_sheet(
     for offset, clo in enumerate(active_clos, start=1):
         c_col = comp_col + offset
         comp_clo_cols[clo.code] = openpyxl.utils.get_column_letter(c_col)
-        ws.cell(4, c_col, f"{clo.code}\n(từ {comp_label})")
+        terms = [
+            f"{crit.key}×{crit.clo_splits[clo.code]:g}"
+            for crit in criteria
+            if clo.code in crit.clo_splits
+        ]
+        formula_hint = " + ".join(terms[:3]) + (" + …" if len(terms) > 3 else "")
+        ws.cell(4, c_col, f"{clo.code}\n= {formula_hint}" if formula_hint else f"{clo.code}\n(từ {comp_label})")
 
     max_col = comp_col + len(active_clos)
-    ws.row_dimensions[4].height = 34
+    ws.row_dimensions[4].height = 44
     for c_i in range(1, max_col + 1):
         cell = ws.cell(4, c_i)
         cell.font = _HEADER_FONT
@@ -365,17 +495,31 @@ def export_tinh_clo(batch: dict[str, Any]) -> bytes:
     for c_i in range(5, diff_col + 1):
         col_l = openpyxl.utils.get_column_letter(c_i)
         ws_th.column_dimensions[col_l].width = 13.5 if c_i >= sum_col else 11.5
+
+    if clo_count > 0:
+        chart = BarChart()
+        chart.type = "col"
+        chart.style = 10
+        chart.title = f"Mức độ đạt chuẩn đầu ra học phần ({preset.code})"
+        chart.y_axis.title = "Tỉ lệ SV đạt (%)"
+        chart.y_axis.scaling.min = 0.0
+        chart.y_axis.scaling.max = 1.0
+        chart.legend = None
+        data_ref = Reference(ws_th, min_col=5, min_row=base + 4, max_col=4 + clo_count, max_row=base + 4)
+        cats_ref = Reference(ws_th, min_col=5, min_row=4, max_col=4 + clo_count, max_row=4)
+        chart.add_data(data_ref, from_rows=True, titles_from_data=False)
+        chart.set_categories(cats_ref)
+        chart.width = 16
+        chart.height = 9.5
+        ws_th.add_chart(chart, f"A{base + 10}")
+
     _configure_a4_print(ws_th, landscape=True)
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_and_close(wb)
 
 
 def export_bm02b(batch: dict[str, Any]) -> bytes:
     """Generate BM02b (Kế hoạch đánh giá CĐR CTĐT) supporting dynamic CLO/PLO rows."""
-    tpl = get_templates_dir() / "2024_BM02b_QT06_DBCL_KH danh gia CDR CTDT.xlsx"
-    wb = openpyxl.load_workbook(tpl)
-    _strip_external_links(wb)
+    wb = _open_template_workbook("2024_BM02b_QT06_DBCL_KH danh gia CDR CTDT.xlsx")
     ws = wb["Sheet1"]
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
 
@@ -398,8 +542,11 @@ def export_bm02b(batch: dict[str, Any]) -> bytes:
             for clo in preset.clos
         ]
 
-    _unmerge_rows(ws, 13, 16)
-    _ensure_capacity(ws, 13, len(mappings), 4)
+    # Unmerge sample PLO grouping merge (e.g. A13:A14) so each mapping row can store its own PLO code
+    for rng in list(ws.merged_cells.ranges):
+        if rng.min_row >= 13 and rng.max_row <= 16:
+            ws.unmerge_cells(str(rng))
+    _resize_rows_preserving_merges(ws, 13, len(mappings), 4, skip_vertical_inside=True)
     for idx, m in enumerate(mappings):
         r = 13 + idx
         ws.cell(r, 1, m.get("plo", ""))
@@ -411,21 +558,17 @@ def export_bm02b(batch: dict[str, Any]) -> bytes:
         ws.cell(r, 7, m.get("tool", "Rubric"))
         ws.cell(r, 8, m.get("standard", "Tối thiểu 70% người học đáp ứng"))
         ws.cell(r, 9, f"HK{batch.get('semester', '1A')} / năm học {batch.get('academic_year', '2026-2027')}")
-        ws.cell(r, 10, batch.get("class_code", ""))
-        ws.cell(r, 11, batch.get("lecturer_name", ""))
+        ws.cell(r, 10, batch.get('class_code', ''))
+        ws.cell(r, 11, batch.get('lecturer_name', ''))
         ws.cell(r, 12, "Khoa CNTT")
 
     _configure_a4_print(ws, landscape=True)
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_and_close(wb)
 
 
 def export_bm04(batch: dict[str, Any]) -> bytes:
-    """Generate BM04 (Tổng hợp KTDG đáp ứng CĐR HP) dynamically from course preset."""
-    tpl = get_templates_dir() / "2024_BM04_QT06_DBCL_Tong hop KTDG dap ung CDR HP.xlsx"
-    wb = openpyxl.load_workbook(tpl)
-    _strip_external_links(wb)
+    """Generate BM04 (Tổng hợp KTDG đáp ứng CĐR HP) dynamically preserving all template merges."""
+    wb = _open_template_workbook("2024_BM04_QT06_DBCL_Tong hop KTDG dap ung CDR HP.xlsx")
     ws = wb["Sheet1"]
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
 
@@ -436,10 +579,14 @@ def export_bm04(batch: dict[str, Any]) -> bytes:
     ws["G9"] = f"Học kỳ: {batch.get('semester', '1A')}"
     ws["A10"] = f"Giảng viên: {batch.get('lecturer_name', '')}"
 
-    _unmerge_rows(ws, 14, ws.max_row)
-    for r in range(15, 20):
-        for c in range(1, 17):
-            ws.cell(r, c).value = None
+    # Dynamically widen or preserve CLO contribution header span I13:P13 without touching template merges elsewhere
+    clo_count = max(1, len(preset.clos))
+    last_clo_end_col = 8 + 2 * max(3, clo_count)
+    for rng in list(ws.merged_cells.ranges):
+        if rng.min_row == 13 and rng.max_row == 13 and rng.min_col == 9:
+            ws.unmerge_cells(str(rng))
+            ws.merge_cells(start_row=13, start_column=9, end_row=13, end_column=last_clo_end_col)
+            break
 
     clo_col_map: dict[str, tuple[int, int]] = {}
     for i, clo in enumerate(preset.clos):
@@ -449,15 +596,15 @@ def export_bm04(batch: dict[str, Any]) -> bytes:
         ws.cell(14, x_col, clo.code)
         ws.cell(14, w_col, "Tỉ trọng\n(%)")
     for extra_i in range(len(preset.clos), 4):
-        ws.cell(14, 9 + 2 * extra_i).value = None
-        ws.cell(14, 10 + 2 * extra_i).value = None
+        _clear_cell_safe(ws, 14, 9 + 2 * extra_i)
+        _clear_cell_safe(ws, 14, 10 + 2 * extra_i)
 
     criteria = preset.criteria
-    # Template Table 1 has 4 rows (15..18) and SUM at row 19
-    delta = _ensure_capacity(ws, 15, len(criteria), 4)
+    # Template Table 1 has 4 rows (15..18) with B{r}:C{r} horizontal merges; resize preserving all merges
+    delta = _resize_rows_preserving_merges(ws, 15, len(criteria), 4, skip_vertical_inside=True)
     for r in range(15, 15 + len(criteria)):
-        for c in range(1, 17):
-            ws.cell(r, c).value = None
+        for c in range(1, max(17, last_clo_end_col + 1)):
+            _clear_cell_safe(ws, r, c)
     for idx, crit in enumerate(criteria):
         r = 15 + idx
         ws.cell(r, 1, idx + 1)
@@ -478,15 +625,14 @@ def export_bm04(batch: dict[str, Any]) -> bytes:
 
     # Populate Table 2 (template Table 2 has 4 rows starting at 29 + delta, SUM at 33 + delta)
     table2_start = 29 + delta
-    _unmerge_rows(ws, table2_start, ws.max_row)
     t2_rows = []
     for crit in criteria:
         for clo_code, split_w in crit.clo_splits.items():
             t2_rows.append((clo_code, crit.key, crit.component, split_w, crit.max_raw))
-    _ensure_capacity(ws, table2_start, len(t2_rows), 4)
+    _resize_rows_preserving_merges(ws, table2_start, len(t2_rows), 4, skip_vertical_inside=True)
     for r in range(table2_start, table2_start + len(t2_rows)):
         for c in range(1, 8):
-            ws.cell(r, c).value = None
+            _clear_cell_safe(ws, r, c)
     for idx, (clo_code, key, comp, w_val, max_raw) in enumerate(t2_rows):
         r = table2_start + idx
         ws.cell(r, 1, clo_code)
@@ -500,16 +646,12 @@ def export_bm04(batch: dict[str, Any]) -> bytes:
     ws.cell(t2_sum_row, 4, f"=SUM(D{table2_start}:D{t2_sum_row - 1})" if t2_rows else 0)
 
     _configure_a4_print(ws, landscape=True)
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_and_close(wb)
 
 
 def export_bm05ab(batch: dict[str, Any]) -> bytes:
-    """Generate BM05a,b supporting all 4 courses with live COUNTIF/AVERAGE/IF formulas."""
-    tpl = get_templates_dir() / "2024_BM05a,b_QT06_DBCL_Tong hop du lieu diem cac bai KTDG HP.xlsx"
-    wb = openpyxl.load_workbook(tpl)
-    _strip_external_links(wb)
+    """Generate BM05a,b supporting all courses with live formulas, preserved merges, and shifted charts."""
+    wb = _open_template_workbook("2024_BM05a,b_QT06_DBCL_Tong hop du lieu diem cac bai KTDG HP.xlsx")
 
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
@@ -522,43 +664,43 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
     ws_a["A9"] = f"Năm học: {batch.get('academic_year', '2026-2027')}     Học kỳ: {batch.get('semester', '1A')}"
     ws_a["A10"] = f"Giảng viên: {batch.get('lecturer_name', '')}"
 
-    _unmerge_rows(ws_a, 12, 16)
-    for r in range(12, 16):
-        ws_a.cell(r, 1).value = None
-        ws_a.cell(r, 2).value = None
-    for idx, clo in enumerate(preset.clos[:4], start=12):
+    # Write CLO1..CLO3 into merged rows 12..14 (appending CLO4+ cleanly without touching A16='Viết tắt:')
+    for r in range(12, 15):
+        _clear_cell_safe(ws_a, r, 1)
+        _clear_cell_safe(ws_a, r, 2)
+    for idx, clo in enumerate(preset.clos[:3], start=12):
         ws_a.cell(idx, 1, clo.code)
         desc = clo.description
-        if idx == 15 and len(preset.clos) > 4:
-            extra_txt = "; ".join(f"{c.code}: {c.description}" for c in preset.clos[4:])
+        if idx == 14 and len(preset.clos) > 3:
+            extra_txt = "; ".join(f"{c.code}: {c.description}" for c in preset.clos[3:])
             desc = f"{desc}; {extra_txt}"
         ws_a.cell(idx, 2, desc)
 
-    _unmerge_rows(ws_a, 20, ws_a.max_row)
-    ws_a["N20"].value = None
-    for r in range(23, 29):
-        for c in range(1, 19):
-            ws_a.cell(r, c).value = None
+    # Only unmerge dynamic criterion header sub-ranges (cols >= 5, rows 23..27); keep A23:D27 & footer merges intact!
+    for rng in list(ws_a.merged_cells.ranges):
+        if rng.min_row >= 23 and rng.max_row <= 27 and rng.min_col >= 5:
+            ws_a.unmerge_cells(str(rng))
+    _clear_cell_safe(ws_a, 20, 14)  # N20
+    for r in range(23, 28):
+        for c in range(5, 19):
+            _clear_cell_safe(ws_a, r, c)
+    for c in range(1, 19):
+        _clear_cell_safe(ws_a, 28, c)
 
     criteria = preset.criteria
     orig_max_col = max(ws_a.max_column, 18)
-    # Put criteria sequentially starting at col E (5) up to col 5+len(criteria)-1, then QT, CK, Tổng
     crit_start_col = 5
     qt_col = crit_start_col + len(criteria)
     ck_col = qt_col + 1
     tot_col = qt_col + 2
 
-    ws_a.cell(24, 1, "STT")
-    ws_a.cell(24, 2, "MSSV")
-    ws_a.cell(24, 3, "Họ và")
-    ws_a.cell(24, 4, "Tên")
     for idx, crit in enumerate(criteria):
         col = crit_start_col + idx
+        ws_a.cell(23, col, crit.component)
         ws_a.cell(24, col, crit.key)
         ws_a.cell(25, col, crit.weight_hp)
         ws_a.cell(26, col, f"{crit.label} (/{int(crit.max_raw)})")
-        ws_a.cell(27, col, crit.weight_in_component)
-        ws_a.cell(28, col, ", ".join(crit.clo_splits.keys()) or "—")
+        ws_a.cell(27, col, ", ".join(crit.clo_splits.keys()) or "—")
 
     ws_a.cell(24, qt_col, "QT")
     ws_a.cell(25, qt_col, preset.qt_weight)
@@ -573,10 +715,10 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
     ws_a.cell(25, tot_col, f"={qt_l}25+{ck_l}25")
     ws_a.cell(26, tot_col, "(/10)")
 
-    _ensure_capacity(ws_a, 29, n, 30)
+    _resize_rows_preserving_merges(ws_a, 29, n, 30, skip_vertical_inside=True)
     for r in range(24, 29 + n):
         for c in range(tot_col + 1, orig_max_col + 1):
-            ws_a.cell(r, c).value = None
+            _clear_cell_safe(ws_a, r, c)
 
     for s_idx, st in enumerate(students):
         r = 29 + s_idx
@@ -605,21 +747,36 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
 
     # --- Sheet BM05b ---
     ws_b = wb["BM05b"]
-    _unmerge_rows(ws_b, 11, ws_b.max_row)
     ws_b["A3"] = "KHOA CÔNG NGHỆ THÔNG TIN"
-    ws_b["A7"] = f"Học phần: {preset.name}     Mã học phần: {preset.code}     Nhóm: {batch.get('group_code', '01')}     Lớp: {batch.get('class_code', '')}"
-    ws_b["A8"] = f"Năm học: {batch.get('academic_year', '2026-2027')}     Học kỳ: {batch.get('semester', '1A')}"
-    ws_b["A9"] = f"Giảng viên: {batch.get('lecturer_name', '')}"
+    ws_b["A7"] = "=BM05a!A8"
+    ws_b["A8"] = "=BM05a!A9"
+    ws_b["A9"] = "=BM05a!A10"
 
+    # Keep row 14 (Xếp loại F..A) untouched; write CLO1..CLO3 into merged rows 11..13 (appending CLO4+ cleanly)
     for r in range(11, 14):
-        ws_b.cell(r, 1).value = None
-        ws_b.cell(r, 2).value = None
-    for idx, clo in enumerate(preset.clos, start=11):
-        if idx <= 13:
-            ws_b.cell(idx, 1, clo.code)
-            ws_b.cell(idx, 2, clo.description)
+        _clear_cell_safe(ws_b, r, 1)
+        _clear_cell_safe(ws_b, r, 2)
+    for idx, clo in enumerate(preset.clos[:3], start=11):
+        ws_b.cell(idx, 1, clo.code)
+        desc = clo.description
+        if idx == 13 and len(preset.clos) > 3:
+            extra_txt = "; ".join(f"{c.code}: {c.description}" for c in preset.clos[3:])
+            desc = f"{desc}; {extra_txt}"
+        ws_b.cell(idx, 2, desc)
 
-    delta_b = _ensure_capacity(ws_b, 18, n, 31)
+    delta_b = _resize_rows_preserving_merges(ws_b, 18, n, 31, skip_vertical_inside=True)
+    _shift_sheet_chart_refs(ws_b, 49, delta_b)
+
+    # Shift any remaining static formulas in shifted bottom blocks (>= 49 + delta_b)
+    if delta_b != 0:
+        for r in range(max(19, 49 + delta_b), ws_b.max_row + 1):
+            for c in range(1, ws_b.max_column + 1):
+                cell = ws_b.cell(r, c)
+                if not isinstance(cell, MergedCell) and isinstance(cell.value, str) and cell.value.startswith("="):
+                    val = _shift_formula_rows(cell.value, 49, delta_b)
+                    val = val.replace("$A$48", f"$A${18 + n - 1}" if n > 0 else "1").replace("A48", f"A{18 + n - 1}" if n > 0 else "1")
+                    cell.value = val
+
     avg_row = 18 + n
     last_st_row = 18 + n - 1 if n > 0 else 18
     total_count_cell = f"$A${last_st_row}" if n > 0 else "1"
@@ -650,7 +807,7 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
 
     ws_b.cell(avg_row, 5, f"=AVERAGE(E18:E{last_st_row})" if n > 0 else 0)
 
-    # Rewrite shifted formulas in the summary grade table (template R50..R69) & 0.5-step histogram (template R71..R112)
+    # Rewrite shifted formulas in the summary grade table & 0.5-step histogram
     sum_first_r = 51 + delta_b
     sum_last_r = 68 + delta_b
     sum_tot_r = 69 + delta_b
@@ -673,9 +830,7 @@ def export_bm05ab(batch: dict[str, Any]) -> bytes:
 
     _configure_a4_print(ws_a, landscape=True)
     _configure_a4_print(ws_b, landscape=True)
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_and_close(wb)
 
 
 def _populate_generic_clo_sheet(
@@ -688,9 +843,8 @@ def _populate_generic_clo_sheet(
     batch: dict[str, Any],
     students: list[dict[str, Any]],
 ) -> None:
-    """Populate a BM06 single-CLO evaluation sheet dynamically for any CLO (supports 2..6+ CLOs)."""
+    """Populate a BM06 single-CLO evaluation sheet dynamically while preserving template merges."""
     n = len(students)
-    _unmerge_rows(ws, 9, 61)
     ws["A3"] = "KHOA CÔNG NGHỆ THÔNG TIN"
     ws["A9"] = f"{clo_code}:"
     ws["D9"] = clo_desc
@@ -705,7 +859,7 @@ def _populate_generic_clo_sheet(
     ws["D17"] = clo_max_point
     ws["E17"] = 10
 
-    _ensure_capacity(ws, 18, n, 31)
+    _resize_rows_preserving_merges(ws, 18, n, 31)
     for idx, st in enumerate(students):
         r = 18 + idx
         clo_val = float(st.get("clo_scores", {}).get(clo_code, 0.0) or 0.0)
@@ -724,14 +878,12 @@ def _populate_generic_clo_sheet(
     ws.cell(base + 6, 5, f'=COUNTIF(D18:D{last_r},">="&E{base+5})' if n > 0 else 0)
     ws.cell(base + 7, 5, f'=IFERROR(E{base+6}/E{base+3},0)')
     ws.cell(base + 8, 5, f'=IF(E{base+7}>=0.7,"Đạt","Không đạt")')
-    ws.cell(base + 18, 6, batch.get("lecturer_name", ""))
+    ws.cell(base + 14, 6, batch.get("lecturer_name", ""))
 
 
 def export_bm06(batch: dict[str, Any]) -> bytes:
     """Generate BM06 dynamically supporting any number of CLOs (2..6+)."""
-    tpl = get_templates_dir() / "2024_BM06_QT06_DBCL_Danh gia CDR HP.xlsx"
-    wb = openpyxl.load_workbook(tpl)
-    _strip_external_links(wb)
+    wb = _open_template_workbook("2024_BM06_QT06_DBCL_Danh gia CDR HP.xlsx")
 
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
@@ -773,6 +925,4 @@ def export_bm06(batch: dict[str, Any]) -> bytes:
         )
         _configure_a4_print(ws_clo, landscape=False)
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_and_close(wb)

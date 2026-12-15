@@ -5,6 +5,22 @@ export default defineConfig({
   plugins: [react()],
   build: {
     assetsInlineLimit: 32768,
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules")) {
+            if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("\\react\\") || id.includes("\\react-dom\\")) {
+              return "vendor-react";
+            }
+            if (id.includes("@wix/")) {
+              return "vendor-wds";
+            }
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     port: 5173,

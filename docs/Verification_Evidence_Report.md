@@ -260,3 +260,29 @@ Post-upgrade verification after introducing the **C# 13 / .NET 9 CLO Calculation
 4. **Web WDS Clean Code Modularization (`frontend-web/`)**:
    - `src/services/api.ts` reduced `937 → 734` lines (extracted `src/services/mappers.ts` `115` lines and `src/data/offlineOrgUnits.ts` `115` lines); `src/components/WorkspaceTab.tsx` reduced `897 → 619` lines (extracted `src/components/CourseInferWizardModal.tsx` `325` lines).
    - `npx tsc --noEmit` → exit code `0`; `npm run build` (`vite v5.4.21`) → exit code `0`, `7179 modules transformed` in `10.36s` (`dist/assets/index-SdCmX-6l.css` `1,237.69 kB`, `dist/assets/index-8ZuUcYYW.js` `835.06 kB`).
+
+---
+
+## High-Concurrency Performance Optimization & `Mẫu.zip` Template-Fidelity Forensic Audit (2026-12-15)
+
+### 1. High-Concurrency Optimization & 100–1,000 User Stress Benchmark
+- **Architecture Upgrades**: Rust `python-calamine` (`fast_excel.py`) + lazy formula audit + parallel multi-doc ZIP parsing (`30 MB` / `100 MB` / `200` entries guards); SQLite WAL one-time `init_db()`, `read_only=True` connections, `busy_timeout=10000`, `synchronous=NORMAL`, `executemany()`, 5 composite indexes; non-blocking Gateway (`asyncio.to_thread` + `_HEAVY_INGEST_SEM`/`_HEAVY_EXPORT_SEM`, shared `httpx.AsyncClient` pool, Singleflight request coalescing + 64 MB Bounded LRU Export Cache + `ETag 304`, Scoped SSE, sliding-window rate limiter); Vite `manualChunks` (`index-*.js`: `828.64 kB → 107.39 kB`, gzip `39.83 kB`) + `React.lazy` 4 tabs + 400ms debounced SSE + `AbortController` + 50-row student pagination; Nginx `gzip`/`keepalive 64`/`limit_req`/`limit_conn` + Docker `mem_limit`.
+- **Single-Request Ingestion Speedup**: `Input_CMP6086.zip` `118.4 → 58.2 ms` (`2.0×`), `Input_COS321.zip` `422.2 → 224.9 ms` (`1.9×`), `Input_COS120.zip` `645.6 → 417.5 ms` (`1.55×`).
+- **50-Way Concurrent Same-Batch ZIP Singleflight**: `50/50` HTTP `200` in **`1,315.7 ms`** (`cache_tags: {'MISS': 1, 'COALESCED': 23, 'HIT': 26}`); warm cache HIT **`4.03 ms`**, ETag `304` **`3.27 ms`**.
+- **100 Concurrent Lecturers Mixed Workload (220 ops incl. 10 concurrent ZIP uploads + 100 list + 100 mobile detail + 10 ZIP exports)**: Completed in **`1.93s`** with **`0` errors** and **`0` SQLite lock exceptions**.
+- **1,000-Request Burst (`concurrency=150`)**: **`1,000 / 1,000` OK (`200`/`304`)**, **`0` HTTP 5xx** in **`6.43s`** (`155.5 req/s` single-process Windows uvicorn).
+
+### 2. Live `Mẫu.zip` Template Fidelity & Clean 4-Course ZIP Forensic Audit
+Verified live downloads from `http://127.0.0.1:8000/api/v1/batches/{id}/export/zip` across all **4 courses (`CMP6086`, `CMP1048`, `COS120`, `COS321`) — `32 / 32` files (`20 xlsx + 8 docx + 4 pdf`)**:
+- **`0` junk files** (`__MACOSX`, `.DS_Store`, `._*`, `~$*`, `Thumbs.db`), **`0` wrong root folders** (`{CODE}_BM_QT06_TinhCLO/` exact).
+- **`0` `_external_links`**, **`0` overlapping merges**, **`0` broken formulas (`#REF!`, `#NAME?`, `[1]`)**, **`4` Excel charts per course** (`1 BarChart` in `TongHop_CLO` + `3 auto-shifted charts` in `BM05b`).
+- **Merge Preservation (`CMP6086` Batch #14 vs `Mẫu.zip` / Golden)**: `BM02b`: `9/9`; `BM04`: `35/35`; `BM05a`: `22` (all header/CLO/footer merges preserved); `BM05b`: `212/213` merges + 3 charts shifted cleanly to `R30:R47` / `R51:R90`; `BM06`: `12` merges/sheet across `CLO1..CLO4`.
+- **Word & PDF Upgrades**: `Rubric.docx` / `Rubric.pdf` 6-column Table 1 + criterion-specific 4-level descriptors (`rubric_descriptors.py`); `So_theo_doi_KTDG.docx` grouped `ĐÁNH GIÁ QUÁ TRÌNH` / `CUỐI KỲ` Table 1 + 2-row merged `STT..Mã lớp` & `Điểm quá trình*` Table 2 + `2` embedded images (Logo HUTECH & Hình 1).
+
+### 3. Regression Suites After Final Edits
+- **`pytest -v tests/`**: **`20 passed, 1 warning in 25.60s`** (with `DATA_GV_DIR=D:\1.Cong_Viec\thi\Gotalent\data_GV`, including merge-count, `TongHop_CLO` chart, and 6-col Rubric assertions).
+- **`Project/manage.py test outcomes -v 2`**: **`Ran 7 tests in 39.567s — OK`**.
+- **`dotnet build services/clo-engine-service-dotnet/Qt06CloEngine.csproj -c Release --no-restore`**: **`0 Warning(s), 0 Error(s)`**.
+- **`frontend-web` (`npx tsc --noEmit && npm run build`)**: **`0` errors**, `index-*.js` **`107.39 kB`** (gzip `39.83 kB`) + lazy tab chunks.
+- **`mobile-flutter` (`flutter analyze --no-pub && flutter test --no-pub`)**: **`No issues found! (3.0s)`**, **`15 / 15 passed`** (`NO_PROXY=127.0.0.1,localhost`).
+- **`docker compose --env-file .env.example config -q`**: **exit code `0`**.

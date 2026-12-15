@@ -9,4 +9,4 @@ COPY Project/excel_templates /app/Project/excel_templates
 COPY services/export-service /app/services/export-service
 WORKDIR /app/services/export-service
 EXPOSE 8003
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8003"]
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port 8003 --workers ${UVICORN_WORKERS:-2} --backlog 2048"]

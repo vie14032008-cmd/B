@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Box,
@@ -33,6 +33,7 @@ import type { BatchDetailDTO, CalculatedStudentDTO } from "../types/qt06";
 interface AnalyticsTabProps {
   batch: BatchDetailDTO | null;
   busy: boolean;
+  exportingKind?: string | null;
   onReconcile: (
     batchId: number | string,
     studentId: string,
@@ -76,13 +77,17 @@ function getBatchStatusBadgeLabel(status: string): string {
 export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   batch,
   busy,
+  exportingKind = null,
   onReconcile,
   onFinalize,
   onExport,
   onGoWorkspace,
 }) => {
+  const PAGE_SIZE = 50;
   const [filterMode, setFilterMode] = useState<"all" | "discrepancy">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [pageIndex, setPageIndex] = useState(0);
+  const [showAllRows, setShowAllRows] = useState(false);
   const [modalStudent, setModalStudent] = useState<CalculatedStudentDTO | null>(null);
   const [recField, setRecField] = useState<"QT" | "CK" | "HP">("HP");
   const [recSource, setRecSource] = useState<"app" | "excel" | "custom">("app");
@@ -108,6 +113,21 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       );
     });
   }, [batch, filterMode, searchQuery]);
+
+  useEffect(() => {
+    setPageIndex(0);
+    setShowAllRows(false);
+  }, [batch?.id, filterMode, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const safePage = Math.min(pageIndex, totalPages - 1);
+  const visibleStudents = useMemo(() => {
+    if (showAllRows || filteredStudents.length <= PAGE_SIZE) {
+      return filteredStudents;
+    }
+    const start = safePage * PAGE_SIZE;
+    return filteredStudents.slice(start, start + PAGE_SIZE);
+  }, [filteredStudents, safePage, showAllRows]);
 
   if (!batch) {
     return (
@@ -355,9 +375,10 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                   size="small"
                   priority={btn.primary ? "primary" : "secondary"}
                   prefixIcon={btn.primary ? <Download /> : <DocDownload />}
+                  disabled={exportingKind !== null}
                   onClick={() => void onExport(batch.id, btn.kind)}
                 >
-                  {btn.label}
+                  {exportingKind === btn.kind ? "Đang tạo tệp..." : btn.label}
                 </Button>
               ))}
             </Box>
@@ -516,7 +537,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
       {/* Student Score Table + Filter + Source Cell Traceability */}
       <Card hideOverflow>
-        <Table data={filteredStudents} columns={studentColumns}>
+        <Table data={visibleStudents} columns={studentColumns}>
           <TableToolbar>
             <TableToolbar.ItemGroup position="start">
               <TableToolbar.Title>
@@ -561,6 +582,54 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           <div className="qt06-table-scroll qt06-table-scroll--students">
             <Table.Content />
           </div>
+          {filteredStudents.length > PAGE_SIZE && (
+            <Box
+              padding="SP2 SP3"
+              direction="horizontal"
+              align="space-between"
+              verticalAlign="middle"
+              flexWrap="wrap"
+              gap="SP2"
+            >
+              <Text size="tiny" secondary>
+                {showAllRows
+                  ? `Đang hiển thị toàn bộ ${filteredStudents.length} sinh viên`
+                  : `Trang ${safePage + 1}/${totalPages} (${safePage * PAGE_SIZE + 1}–${Math.min(
+                      filteredStudents.length,
+                      (safePage + 1) * PAGE_SIZE
+                    )} / ${filteredStudents.length} sinh viên)`}
+              </Text>
+              <Box direction="horizontal" gap="SP1" flexWrap="wrap">
+                {!showAllRows && (
+                  <>
+                    <Button
+                      size="tiny"
+                      priority="secondary"
+                      disabled={safePage === 0}
+                      onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                    >
+                      Trang trước
+                    </Button>
+                    <Button
+                      size="tiny"
+                      priority="secondary"
+                      disabled={safePage >= totalPages - 1}
+                      onClick={() => setPageIndex((p) => Math.min(totalPages - 1, p + 1))}
+                    >
+                      Trang sau
+                    </Button>
+                  </>
+                )}
+                <Button
+                  size="tiny"
+                  priority="secondary"
+                  onClick={() => setShowAllRows((v) => !v)}
+                >
+                  {showAllRows ? "Phân trang (50 SV)" : `Hiện tất cả (${filteredStudents.length})`}
+                </Button>
+              </Box>
+            </Box>
+          )}
         </Table>
       </Card>
 

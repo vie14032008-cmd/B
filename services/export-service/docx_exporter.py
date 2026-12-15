@@ -14,6 +14,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Inches, Pt, RGBColor
 
 from pdf_exporter import render_clo_chart_png
+from rubric_descriptors import assessment_tool_name, describe_rubric_levels
 from services.shared.course_presets import resolve_course_preset
 
 
@@ -75,8 +76,8 @@ def _style_header_row(row, headers: list[str], fill_hex: str = "1F4E79", font_pt
 
 
 def _set_cell_text(cell, text: str, *, bold: bool = False, size_pt: float = 9.0, align: int = 0) -> None:
-    cell.text = ""
     p = cell.paragraphs[0]
+    p.text = ""
     p.alignment = align
     run = p.add_run(text)
     run.bold = bold
@@ -95,28 +96,30 @@ def _append_detailed_rubric_table(doc: docx.Document, criteria: list[Any], comp:
         "Yếu (< 5)",
         "Điểm",
     ]
-    tbl = doc.add_table(rows=1, cols=8)
+    matched = [cr for cr in criteria if cr.component == comp]
+    data_rows = max(1, len(matched))
+    tbl = doc.add_table(rows=1 + data_rows, cols=8)
     tbl.style = "Table Grid"
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     _style_header_row(tbl.rows[0], headers, font_pt=8.5)
-    matched = [cr for cr in criteria if cr.component == comp]
     if not matched:
-        row = tbl.add_row().cells
+        row = tbl.rows[1].cells
         _set_cell_text(row[0], "—", align=1, size_pt=8.5)
         _set_cell_text(row[1], f"Không có thành phần {comp} cho học phần này", size_pt=8.5)
         for i in range(2, 8):
             _set_cell_text(row[i], "—", align=1, size_pt=8.5)
         return
-    for cr in matched:
-        row = tbl.add_row().cells
+    for idx, cr in enumerate(matched, start=1):
+        row = tbl.rows[idx].cells
         clos_str = ", ".join(cr.clo_splits.keys()) or "Ngoài CLO"
+        tot_txt, kha_txt, tb_txt, yeu_txt = describe_rubric_levels(cr)
         _set_cell_text(row[0], clos_str, bold=True, align=1, size_pt=8.5)
         _set_cell_text(row[1], f"{cr.key}: {cr.label}", size_pt=8.5)
         _set_cell_text(row[2], f"{round(cr.weight_hp * 100, 1):g}%", align=1, size_pt=8.5)
-        _set_cell_text(row[3], "Đáp ứng xuất sắc, chính xác và đầy đủ yêu cầu tiêu chí.", size_pt=8.5)
-        _set_cell_text(row[4], "Đáp ứng tốt phần lớn yêu cầu, chỉ có sai sót nhỏ.", size_pt=8.5)
-        _set_cell_text(row[5], "Đạt mức tối thiểu theo yêu cầu cơ bản.", size_pt=8.5)
-        _set_cell_text(row[6], "Không đạt yêu cầu hoặc vắng/không nộp bài.", size_pt=8.5)
+        _set_cell_text(row[3], tot_txt, size_pt=8.0)
+        _set_cell_text(row[4], kha_txt, size_pt=8.0)
+        _set_cell_text(row[5], tb_txt, size_pt=8.0)
+        _set_cell_text(row[6], yeu_txt, size_pt=8.0)
         _set_cell_text(row[7], "….", align=1, size_pt=8.5)
 
 
@@ -150,53 +153,90 @@ def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
         f"Tên học phần: {preset.name}\tMã học phần: {preset.code}\tNhóm học phần: {batch.get('group_code', '01')}\tLớp: {batch.get('class_code', '')}"
     )
     doc.add_paragraph(f"Số tín chỉ: {preset.credits}\tTổng số tiết: {preset.total_hours}")
-    doc.add_paragraph(f"Họ và tên giảng viên: {batch.get('lecturer_name', '')}")
+    lcode = str(batch.get("lecturer_code") or "").strip()
+    lect_line = f"Họ và tên giảng viên: {batch.get('lecturer_name', '')}"
+    if lcode:
+        lect_line += f"\tMã giảng viên: {lcode}"
+    doc.add_paragraph(lect_line)
 
     # 1. Chuẩn đầu ra học phần
     doc.add_heading("1. CHUẨN ĐẦU RA HỌC PHẦN", level=2)
-    t_clo = doc.add_table(rows=1, cols=3)
+    doc.add_paragraph("Chuẩn đầu ra học phần theo ĐCCT.")
+    t_clo = doc.add_table(rows=1 + len(preset.clos), cols=3)
     t_clo.style = "Table Grid"
-    _style_header_row(t_clo.rows[0], ["CLO", "Miêu tả (*)", "Ghi chú (+)"])
-    for clo in preset.clos:
-        row = t_clo.add_row().cells
+    _style_header_row(t_clo.rows[0], ["CLO", "Miêu tả(*)", "Ghi chú(+)"])
+    for idx, clo in enumerate(preset.clos, start=1):
+        row = t_clo.rows[idx].cells
         _set_cell_text(row[0], clo.code, bold=True, align=1)
         _set_cell_text(row[1], clo.description)
         _set_cell_text(row[2], f"{int(round(preset.class_threshold * 100))}% (≥ {round(clo.max_point * preset.individual_threshold, 2)}/{clo.max_point:g})", align=1)
 
-    # 2. Hình thức kiểm tra đánh giá
+    # 2. Hình thức kiểm tra đánh giá (chuẩn 3 cột gộp theo nhóm QT & CK)
     doc.add_heading("2. HÌNH THỨC KIỂM TRA ĐÁNH GIÁ", level=2)
-    t_crit = doc.add_table(rows=1, cols=4)
-    t_crit.style = "Table Grid"
-    _style_header_row(t_crit.rows[0], ["Thành phần", "Hình thức / Tiêu chí", "Trọng số (%)", "CLO*"])
-    for crit in preset.criteria:
-        row = t_crit.add_row().cells
-        comp_name = f"Quá trình ({int(round(preset.qt_weight * 100))}%)" if crit.component == "QT" else f"Cuối kỳ ({int(round(preset.ck_weight * 100))}%)"
-        _set_cell_text(row[0], comp_name)
-        _set_cell_text(row[1], f"{crit.key} – {crit.label}")
-        _set_cell_text(row[2], f"{round(crit.weight_hp * 100, 1):g}%", align=1)
-        _set_cell_text(row[3], ", ".join(crit.clo_splits.keys()) or "Ngoài CLO", align=1)
-
-    # 3. Tổng hợp điểm quá trình & học phần
-    doc.add_heading(f"3. TỔNG HỢP ĐIỂM QUÁ TRÌNH & CHI TIẾT ({len(students)} sinh viên)", level=2)
     qt_criteria = [c for c in preset.criteria if c.component == "QT"]
+    ck_criteria = [c for c in preset.criteria if c.component == "CK"]
+    t_crit_rows: list[tuple[bool, str, str, str]] = []
+    if qt_criteria:
+        t_crit_rows.append((True, "ĐÁNH GIÁ QUÁ TRÌNH", f"{int(round(preset.qt_weight * 100))} %", "CLO*"))
+        for cr in qt_criteria:
+            t_crit_rows.append((False, f"{cr.key} – {cr.label}", f"{round(cr.weight_hp * 100, 1):g} %", ", ".join(cr.clo_splits.keys()) or "Ngoài CLO"))
+    if preset.has_ck and ck_criteria:
+        t_crit_rows.append((True, "ĐÁNH GIÁ CUỐI KỲ", f"{int(round(preset.ck_weight * 100))} %", "CLO*"))
+        for cr in ck_criteria:
+            t_crit_rows.append((False, f"{cr.key} – {cr.label}", f"{round(cr.weight_hp * 100, 1):g} %", ", ".join(cr.clo_splits.keys()) or "Ngoài CLO"))
+    if not t_crit_rows:
+        t_crit_rows.append((True, "ĐÁNH GIÁ HỌC PHẦN", "100 %", "CLO*"))
+
+    t_crit = doc.add_table(rows=len(t_crit_rows), cols=3)
+    t_crit.style = "Table Grid"
+    for idx, (is_group, c0, c1, c2) in enumerate(t_crit_rows):
+        row = t_crit.rows[idx].cells
+        if is_group:
+            for ci, txt in enumerate((c0, c1, c2)):
+                _set_cell_text(row[ci], txt, bold=True, align=1 if ci > 0 else 0, size_pt=9.5)
+                _shade_cell(row[ci], "D9E1F2")
+        else:
+            _set_cell_text(row[0], c0, size_pt=9.0)
+            _set_cell_text(row[1], c1, align=1, size_pt=9.0)
+            _set_cell_text(row[2], c2, align=1, size_pt=9.0)
+
+    # 3. Bảng theo dõi điểm quá trình (tiêu đề 2 dòng gộp chuẩn mẫu BM03a/QT08/ĐT)
+    doc.add_heading(f"3. BẢNG THEO DÕI ĐIỂM QUÁ TRÌNH ({len(students)} sinh viên)", level=2)
     show_qt_cols = qt_criteria if len(qt_criteria) <= 5 else []
-    base_cols = ["STT", "Mã SV", "Họ và tên SV", "Mã lớp"] + [c.key for c in show_qt_cols] + ["QT"]
+    qt_sub_headers = [f"{c.label} (/{int(c.max_raw)})" for c in show_qt_cols] + ["Tổng QT (/10)"]
     if preset.has_ck:
-        base_cols.append("CK")
-    base_cols.extend(["HP", "Xếp loại"])
+        qt_sub_headers.append("CK (/10)")
+    qt_sub_headers.extend(["HP (/10)", "Xếp loại"])
+    total_cols = 4 + len(qt_sub_headers)
 
-    t_st = doc.add_table(rows=1, cols=len(base_cols))
+    t_st = doc.add_table(rows=2 + len(students), cols=total_cols)
     t_st.style = "Table Grid"
-    _style_header_row(t_st.rows[0], base_cols, font_pt=8.0)
+    fixed_headers = ["STT", "Mã SV", "Họ và tên SV", "Mã lớp"]
+    for ci, h_txt in enumerate(fixed_headers):
+        t_st.cell(0, ci).merge(t_st.cell(1, ci))
+        _set_cell_text(t_st.cell(0, ci), h_txt, bold=True, align=1, size_pt=8.0)
+        _shade_cell(t_st.cell(0, ci), "1F4E79")
+        t_st.cell(0, ci).paragraphs[0].runs[0].font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    # Merge row 0 across dynamic score columns ("Điểm quá trình* & Tổng hợp")
+    t_st.cell(0, 4).merge(t_st.cell(0, total_cols - 1))
+    _set_cell_text(t_st.cell(0, 4), "Điểm quá trình* & Tổng hợp đánh giá", bold=True, align=1, size_pt=8.0)
+    _shade_cell(t_st.cell(0, 4), "1F4E79")
+    t_st.cell(0, 4).paragraphs[0].runs[0].font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    t_st.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+    t_st.rows[1]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+    for offset, sub_txt in enumerate(qt_sub_headers):
+        c_cell = t_st.cell(1, 4 + offset)
+        _set_cell_text(c_cell, sub_txt, bold=True, align=1, size_pt=7.5)
+        _shade_cell(c_cell, "D9E1F2")
 
-    for idx, st in enumerate(students, start=1):
+    for idx, st in enumerate(students, start=2):
         rec = st.get("reconciled_values") or {}
         qt = rec.get("QT", st.get("calc_qt"))
         ck = rec.get("CK", st.get("calc_ck"))
         hp = rec.get("HP", st.get("calc_total"))
         raw = st.get("raw_scores") or {}
         vals = [
-            str(idx),
+            str(idx - 1),
             str(st["student_id"]),
             st.get("full_name") or f"{st['last_name']} {st['first_name']}".strip(),
             batch.get("class_code", ""),
@@ -210,18 +250,18 @@ def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
         vals.append(f"{hp:.1f}" if hp is not None else "-")
         vals.append(st.get("letter_grade", "F"))
 
-        row = t_st.add_row().cells
+        row = t_st.rows[idx].cells
         for ci, val in enumerate(vals):
             _set_cell_text(row[ci], val, size_pt=8.0, align=1 if ci != 2 else 0)
 
     # 4. Đánh giá chuẩn đầu ra học phần + Biểu đồ Hình 1 + Phân tích + Ký tên
     doc.add_heading("4. ĐÁNH GIÁ CHUẨN ĐẦU RA HỌC PHẦN", level=2)
     clos_summary = (batch.get("summary") or {}).get("clos") or {}
-    t_res = doc.add_table(rows=1, cols=6)
+    t_res = doc.add_table(rows=1 + len(preset.clos), cols=6)
     t_res.style = "Table Grid"
     _style_header_row(t_res.rows[0], ["CLO", "Thang tối đa", "Ngưỡng đạt (60%)", "SV đạt", "Tỷ lệ đạt", "Kết luận (≥70%)"])
     passed_list, failed_list = [], []
-    for clo in preset.clos:
+    for idx, clo in enumerate(preset.clos, start=1):
         info = clos_summary.get(clo.code) or {}
         rate_pct = float(info.get("rate_pct") or 0.0)
         passed = int(info.get("passed") or 0)
@@ -231,7 +271,7 @@ def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
             passed_list.append(f"{clo.code} ({rate_pct:.1f}%)")
         else:
             failed_list.append(f"{clo.code} ({rate_pct:.1f}%)")
-        row = t_res.add_row().cells
+        row = t_res.rows[idx].cells
         _set_cell_text(row[0], clo.code, bold=True, align=1)
         _set_cell_text(row[1], f"{clo.max_point:g}", align=1)
         _set_cell_text(row[2], f"{round(clo.max_point * preset.individual_threshold, 2):g}", align=1)
@@ -290,17 +330,18 @@ def export_rubric_docx(batch: dict[str, Any]) -> bytes:
         )
 
     doc.add_heading("2. Rubric tổng thể", level=2)
-    t0 = doc.add_table(rows=1, cols=5)
+    t0 = doc.add_table(rows=1 + len(preset.criteria), cols=6)
     t0.style = "Table Grid"
-    _style_header_row(t0.rows[0], ["CĐR (CLO)", "Loại / Bài đánh giá", "Tiêu chí đánh giá", "Trọng số HP", "Thang điểm"])
-    for crit in preset.criteria:
-        row = t0.add_row().cells
+    _style_header_row(t0.rows[0], ["CĐR (CLO)", "Loại / Bài đánh giá", "Tiêu chí đánh giá", "Trọng số HP", "Công cụ đánh giá", "Thang điểm"])
+    for idx, crit in enumerate(preset.criteria, start=1):
+        row = t0.rows[idx].cells
         comp_txt = f"Đánh giá quá trình ({int(round(preset.qt_weight * 100))}%)" if crit.component == "QT" else f"Thi kết thúc học phần ({int(round(preset.ck_weight * 100))}%)"
         _set_cell_text(row[0], ", ".join(crit.clo_splits.keys()) or "Ngoài CLO", bold=True, align=1)
         _set_cell_text(row[1], comp_txt)
         _set_cell_text(row[2], f"{crit.key} – {crit.label}")
         _set_cell_text(row[3], f"{round(crit.weight_hp * 100, 1):g}%", align=1)
-        _set_cell_text(row[4], f"{crit.max_raw:g}", align=1)
+        _set_cell_text(row[4], assessment_tool_name(crit), size_pt=8.5)
+        _set_cell_text(row[5], f"{crit.max_raw:g}", align=1)
 
     doc.add_heading("3. Rubric chi tiết", level=2)
     doc.add_paragraph(f"Thang đo Rubric đánh giá học phần {preset.name} ({preset.code})")

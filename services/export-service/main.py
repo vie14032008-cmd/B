@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import sys
 import unicodedata
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,10 @@ from pdf_exporter import export_rubric_pdf  # noqa: E402
 from services.shared.course_presets import resolve_course_preset  # noqa: E402
 
 app = FastAPI(title="QT06 Export Service", version="1.0.0")
+_EXPORT_EXECUTOR = ThreadPoolExecutor(
+    max_workers=max(2, min(4, int(os.environ.get("QT06_EXPORT_THREADS", "4")))),
+    thread_name_prefix="qt06-export",
+)
 
 
 class ExportPayload(BaseModel):
@@ -85,20 +91,22 @@ def build_export_artifact(batch: dict[str, Any], kind: str) -> tuple[str, str, b
     if k == "so_theo_doi_docx":
         return so_theo_doi_name, docx_mime, export_so_theo_doi_docx(batch)
     if k == "zip":
-        files = {
-            tinh_clo_name: export_tinh_clo(batch),
-            bm02b_name: export_bm02b(batch),
-            bm04_name: export_bm04(batch),
-            bm05_name: export_bm05ab(batch),
-            bm06_name: export_bm06(batch),
-            rubric_docx_name: export_rubric_docx(batch),
-            rubric_pdf_name: export_rubric_pdf(batch),
-            so_theo_doi_name: export_so_theo_doi_docx(batch),
-        }
+        tasks = [
+            (tinh_clo_name, export_tinh_clo),
+            (bm02b_name, export_bm02b),
+            (bm04_name, export_bm04),
+            (bm05_name, export_bm05ab),
+            (bm06_name, export_bm06),
+            (rubric_docx_name, export_rubric_docx),
+            (rubric_pdf_name, export_rubric_pdf),
+            (so_theo_doi_name, export_so_theo_doi_docx),
+        ]
+        futures = [(fname, _EXPORT_EXECUTOR.submit(fn, batch)) for fname, fn in tasks]
         buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for fname, content in files.items():
-                zf.writestr(f"{folder_name}/{fname}", content)
+        # Office OOXML (.xlsx/.docx) and PDF streams are already compressed; ZIP_STORED saves double-deflate CPU
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+            for fname, fut in futures:
+                zf.writestr(f"{folder_name}/{fname}", fut.result())
         return f"{folder_name}.zip", "application/zip", buf.getvalue()
 
     raise KeyError(f"Loại xuất tệp không hợp lệ: {kind}")

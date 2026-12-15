@@ -138,7 +138,8 @@ export class Qt06ApiClient {
 
   private async request<T>(
     path: string,
-    init: RequestInit = {}
+    init: RequestInit = {},
+    timeoutMs = 15000
   ): Promise<{ json: T; metric: ApiMetric }> {
     const headers = new Headers(init.headers ?? {});
     if (this.token) {
@@ -146,7 +147,15 @@ export class Qt06ApiClient {
     }
     const t0 = performance.now();
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const onExtAbort = () => controller.abort();
+    if (init.signal) {
+      if (init.signal.aborted) {
+        controller.abort();
+      } else {
+        init.signal.addEventListener("abort", onExtAbort, { once: true });
+      }
+    }
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(`${this.baseUrl}${path}`, {
         ...init,
@@ -171,6 +180,9 @@ export class Qt06ApiClient {
       };
     } finally {
       window.clearTimeout(timer);
+      if (init.signal) {
+        init.signal.removeEventListener("abort", onExtAbort);
+      }
     }
   }
 
@@ -347,10 +359,11 @@ export class Qt06ApiClient {
     return { data: res.json, metric: res.metric };
   }
 
-  async getBatches(): Promise<ApiResult<BatchListItemDTO[]>> {
+  async getBatches(signal?: AbortSignal): Promise<ApiResult<BatchListItemDTO[]>> {
     try {
       const res = await this.request<BatchListItemDTO[] | { batches: BatchListItemDTO[] }>(
-        "/api/v1/batches"
+        "/api/v1/batches",
+        { signal }
       );
       const list = Array.isArray(res.json) ? res.json : res.json.batches ?? [];
       return { data: list, metric: res.metric };
@@ -431,10 +444,14 @@ export class Qt06ApiClient {
       form.append("custom_preset_json", JSON.stringify(toBackendCoursePreset(customPreset)));
     }
     try {
-      const res = await this.request<BatchDetailDTO>("/api/v1/batches/upload", {
-        method: "POST",
-        body: form,
-      });
+      const res = await this.request<BatchDetailDTO>(
+        "/api/v1/batches/upload",
+        {
+          method: "POST",
+          body: form,
+        },
+        30000
+      );
       return { data: res.json, metric: res.metric };
     } catch (err) {
       const code = (["CMP6086", "CMP1048", "COS120", "COS321"].includes(courseCode)
@@ -603,19 +620,27 @@ export class Qt06ApiClient {
     try {
       const headers = new Headers();
       if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-      const res = await fetch(url, { headers });
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 30000);
+      let res: Response;
+      try {
+        res = await fetch(url, { headers, signal: controller.signal });
+      } finally {
+        window.clearTimeout(timer);
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const cd = res.headers.get("Content-Disposition") ?? "";
       const match = /filename="?([^";]+)"?/i.exec(cd);
       const filename = match?.[1] ?? `qt06_${batchId}_${kind}`;
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = blobUrl;
       a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(a.href);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
       return { offline: false };
     } catch {
       return { offline: true };

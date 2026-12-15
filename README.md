@@ -14,8 +14,8 @@
   - **`COS321`** (*Thực hành CTDL & Giải thuật*, 25 SV, lớp `25DTHD1`): 100% QT, `BM06` tự sinh động **3 CLO**, xử lý 4 SV vắng `'V'`, và **tự động phát hiện lỗi công thức Excel `Mẫu_bảng_điểm!L10` tráo trọng số `I10/J10` (`FORMULA_ANOMALY`)**.
 - **Tính toán chuẩn `Decimal` (`ROUND_HALF_UP`), Kiến trúc Hybrid Polyglot (C# 13 / .NET 9 + Python) & Xuất 8/8 Tệp Chuẩn Mẫu ĐBCL**:
   - Ở chế độ Docker Compose (`distributed`), **`clo-engine-service (:8002)` chạy bằng C# 13 / .NET 9** (`128-bit decimal` `MidpointRounding.AwayFromZero`, zero NuGet packages, đọc chung SSoT `builtin_course_presets.json`), đạt **`12.21 ms` cho 1.000 SV** (**nhanh gấp `7.43×`** Python `90.74 ms`, với **`0 / 1.000` sai lệch**). Chế độ `embedded` dùng Python `engine.py` + `qt06_rules.py` tương đương toán học 100%.
-  - Tự động gỡ bỏ `_external_links`, xóa dòng dữ liệu mẫu thừa, co giãn `BM06` theo số CLO thực tế, giữ chuẩn trang in **A4 Ngang/Dọc**, font `Times New Roman` (Windows) / `Liberation` (Linux Docker), gắn **Logo HUTECH chính thức** vào `Rubric.docx`, `So_theo_doi_KTDG.docx` (kèm biểu đồ **Hình 1** & tiêu đề **`BM03a/QT08/ĐT`**) và `[CODE]_Rubric_HP.pdf`.
-  - Chuẩn hóa giải mã tên tệp trong gói `.zip` tiếng Việt CP437→UTF-8 + NFC (chấm dứt lỗi vỡ font mojibake).
+  - Tự động gỡ bỏ `_external_links`, xóa dòng dữ liệu mẫu thừa, bảo toàn toàn bộ ô gộp khung chuẩn `Mẫu.zip` (`BM04` **`35/35` merges**, `BM05b` **`212/213` merges + 3 biểu đồ tự động dịch dòng dữ liệu**, `BM06` **`12` merges/sheet**), bổ sung biểu đồ đạt CLO trên `TinhDiemCLO`, nâng Bảng 1 Rubric lên **6 cột** kèm mô tả 4 mức chuyên biệt theo từng loại tiêu chí (`rubric_descriptors.py`), `Sổ theo dõi` nhóm QT/CK + tiêu đề 2 dòng gộp (`BM03a/QT08/ĐT`), gắn Logo HUTECH & Hình 1, và xuất gói `{CODE}_BM_QT06_TinhCLO.zip` sạch tuyệt đối (**`0` `__MACOSX` / `.DS_Store` / `._*`**).
+  - Chuẩn hóa giải mã tên tệp trong gói `.zip` tiếng Việt CP437→UTF-8 + NFC (chấm dứt lỗi vỡ font mojibake) và lọc sạch rác macOS/Windows khi đọc đầu vào.
 - **Nhận diện Thể chế HUTECH (`DKC`) & Danh mục 59 Ngành Đào tạo**:
   - Tích hợp **Logo HUTECH chính thức** (`343×119` PNG, nhúng tĩnh Base64 trong Web bundle `frontend-web/src/assets/hutech-logo.png`, đóng gói sẵn trong Flutter `mobile-flutter/assets/images/hutech_logo.png` và Export `services/shared/assets/hutech_logo.png`).
   - Đồng bộ **0 sai khác** toàn hệ thống: **59 mã ngành chính quy 7 chữ số Bộ GD&ĐT**, **16 tiền tố học phần**, **28 học phần tham chiếu** (`/api/v1/catalog/*`), kèm tài liệu kiến trúc mở rộng Cổng Học vụ & ĐBCL toàn trường (`40,000+` SV).
@@ -45,10 +45,10 @@ B/
 ├── services/                                     # Hybrid Polyglot Microservices (.NET 9 + FastAPI + Vercel Eve Agent)
 │   ├── shared/                                   # DTOs, SSoT builtin_course_presets.json, qt06_rules.py, hutech_catalog.py, SQLite & Logo
 │   ├── api-gateway/                              # Cổng :8000 (JWT, PBKDF2 Auth, 4-Tier RBAC, GZip, ETag, SSE)
-│   ├── ingestion-service/                        # Cổng :8001 (XLSX/ZIP/PDF/DOCX, NFC ZIP parser, Universal Inferrer)
+│   ├── ingestion-service/                        # Cổng :8001 (Rust python-calamine fast_excel.py, ZIP/PDF/DOCX song song, Universal Inferrer)
 │   ├── clo-engine-service/                       # Cổng :8002 Embedded Parity (Python Decimal engine.py + qt06_rules.py)
 │   ├── clo-engine-service-dotnet/                # Cổng :8002 Docker Compose (C# 13 / .NET 9 128-bit decimal engine)
-│   ├── export-service/                           # Cổng :8003 (5 XLSX + 2 DOCX + 1 PDF + 8-file ZIP)
+│   ├── export-service/                           # Cổng :8003 (5 XLSX giữ merge & chart + 2 DOCX/PDF rubric_descriptors.py + 8-file ZIP)
 │   ├── agent-service/                            # Cổng :8004 (Trợ lý AI QT06 với 7 deterministic tools theo vai trò)
 │   └── eve-agent/                                # Vercel Eve filesystem-first agent skills & tools
 ├── frontend-web/                                 # React 18 + TS + Vite + Wix Design System + Dockerfile + nginx.conf
@@ -191,6 +191,10 @@ Sao chép `.env.example` thành `.env` để tùy biến:
 | `QT06_DB_PATH` | `/app/services/data/qt06_platform.db` | Đường dẫn file SQLite lưu user, khóa học tùy biến & đợt nhập điểm |
 | `DATA_GV_HOST_DIR` / `DATA_GV_DIR` | `./sample_data` → `/data_GV` | Thư mục chứa 4 bộ hồ sơ giảng viên thật (`Input_CMP6086.zip`, `Input_COS120...zip`, ...) |
 | `QT06_TEMPLATES_DIR` | `/app/Project/excel_templates` | Thư mục chứa 4 biểu mẫu Excel gốc (`BM02b`, `BM04`, `BM05a,b`, `BM06`) |
+| `UVICORN_WORKERS` / `GATEWAY_WORKERS` | `2` / `1` | Số worker Uvicorn cho `ingestion`/`export` và Gateway |
+| `GATEWAY_LIMIT_CONCURRENCY` | `500` | Giới hạn kết nối đồng thời tại API Gateway (`backlog=2048`) |
+| `QT06_MAX_CONCURRENT_INGEST` / `_EXPORT` | `8` / `6` | Semaphore giới hạn tác vụ nặng chạy song song tránh tràn RAM |
+| `QT06_EXPORT_CACHE_MB` / `QT06_MAX_UPLOAD_MB` | `64` / `30` | Giới hạn bộ nhớ LRU Cache gói xuất (`64 MB`) và cỡ upload (`30 MB`) |
 
 > **Lưu ý về dữ liệu điểm sinh viên (`data_GV`)**: Thư mục `data_GV/` không được đẩy lên GitHub để bảo vệ dữ liệu cá nhân. Khi mới clone repo, chức năng **Upload trực tiếp file `.xlsx` / `.zip` bất kỳ** (kể cả chế độ *Zero-Template Auto-Detect*) hoạt động bình thường **100%**. Nếu bạn sở hữu bộ `data_GV` để chạy nút *Demo 4 môn* hoặc test Golden, hãy đặt `DATA_GV_HOST_DIR=/duong/dan/toi/data_GV` trong `.env` (hoặc `export DATA_GV_DIR=...`).
 
@@ -243,11 +247,34 @@ cd mobile-flutter && flutter analyze && flutter test
 
 ---
 
-## 8. Tài liệu Kỹ thuật Chi tiết
+## 8. Tối ưu Hiệu năng & Chịu tải 100–1.000 Giảng viên Đồng thời
+
+Hệ thống được tối ưu đồng bộ từ đọc tệp đầu vào, xử lý đồng thời ở Gateway/Database, xuất gói ZIP cho đến Web SPA & Nginx để không bị đơ hoặc khóa DB vào tuần cao điểm nhập điểm cuối kỳ:
+
+- **Đầu vào tốc độ cao & an toàn RAM (`ingestion-service`)**: Đọc giá trị Excel bằng **`python-calamine` (lõi Rust)** qua `fast_excel.py`, mở kiểm tra công thức **lười (lazy)** riêng cho `COS120`/`COS321`, đọc PDF/DOCX đính kèm song song (`ThreadPoolExecutor`), kèm rào chống ZIP-bomb (`30 MB` nén / `100 MB` giải nén / tối đa `200` mục).
+- **SQLite WAL Chịu tải Đa người dùng (`services/shared/db.py`)**: Chạy `init_db()` **đúng 1 lần** (`_INIT_LOCK`), tách kết nối `read_only=True`, bật `PRAGMA busy_timeout = 10000`, `synchronous = NORMAL`, `executemany()` và **5 Composite Index** cho phân quyền RBAC.
+- **API Gateway Non-blocking & Chống tính trùng (`services/api-gateway/main.py`)**: Đưa toàn bộ đọc/xuất/tính toán khỏi Event Loop bằng `asyncio.to_thread` + Semaphore giới hạn tải; tái sử dụng connection pool `httpx.AsyncClient`; **Singleflight** gộp hàng chục yêu cầu tải cùng 1 ZIP thành **1 lần dựng duy nhất**; **Bounded LRU Export Cache (`64 MB`) + `ETag 304`**; **Scoped SSE** theo Khoa/Bộ môn/GV (triệt tiêu bão tải lại *Thundering Herd*) và sliding-window rate limiting.
+- **Web Không Giật/Lag & Edge Scaling (`frontend-web/`, `nginx.conf`, `docker-compose.yml`)**: Tách chunk Vite (`index-*.js` giảm từ `828.64 kB` → **`107.39 kB`**, gzip **`39.83 kB`**), `React.lazy` 4 Tab phụ, debounce SSE `400 ms` + `AbortController`, khóa bấm đúp nút xuất tệp, phân trang 50 SV/trang trên bảng kết quả, Nginx `gzip` + `keepalive 64` + `limit_req`/`limit_conn`, và `mem_limit` từng container.
+
+| Chỉ số đo kiểm chứng thực tế | Trước tối ưu | Sau tối ưu | Ghi chú |
+|---|---:|---:|---|
+| Đọc `Input_CMP6086.zip` / `COS321` / `COS120` | `118.4` / `422.2` / `645.6 ms` | **`58.2` / `224.9` / `417.5 ms`** | Nhanh `1.55× – 2.0×` |
+| **50 GV tải CÙNG 1 ZIP `COS120` đồng thời** | ~`67s` (dựng 50 lần) | **`1,315.7 ms` tổng** | Singleflight (`1 MISS + 23 COALESCED + 26 HIT`) |
+| Tải lại gói ZIP (Cache HIT / `ETag 304`) | `1,342.8 ms` | **`4.03 ms` / `3.27 ms`** | Nhanh `> 330×` |
+| **100 GV thao tác đồng thời** (220 ops hỗn hợp) | Dễ nghẽn loop & lock DB | **`1.93s`**, **`0` lỗi** | Có 10 upload ZIP + 100 list + 100 detail + 10 ZIP |
+| **Đợt bùng nổ 1.000 request** (`concurrency=150`) | Chưa kiểm chứng | **`1,000/1,000 OK`** (`155.5 req/s`) | **`0` lỗi 5xx**, hoàn tất `6.43s` |
+| JS khởi động Web (`index-*.js`) | `828.64 kB` (1 cục) | **`107.39 kB`** (gzip `39.83 kB`) | Nhẹ hơn **`7.7×`** |
+
+> **Lộ trình mở rộng > 1.000 GV ghi điểm đồng thời tại cùng 1 giây**: Chuyển SQLite sang **PostgreSQL**, dùng **Redis** chia sẻ Export Cache + SSE Pub/Sub giữa nhiều replica `api-gateway` và scale ngang container `ingestion-service` / `export-service`.
+
+---
+
+## 9. Tài liệu Kỹ thuật Chi tiết
 
 - [Phân tích Nghiệp vụ & Hệ thống QT06 (BA & 4-Course Matrix)](docs/BA_System_Analysis_QT06.md)
 - [Kiến trúc Microservices, Nhận diện Màn hình & Phân tích Độ trễ (Web + Mobile)](docs/Architecture_Microservices_Mobile_Latency.md)
 - [Đặc tả Hợp đồng API Gateway (API Contract v1)](docs/API_CONTRACT.md)
+- [Báo cáo Bằng chứng Kiểm thử & Benchmark](docs/Verification_Evidence_Report.md)
 - [Phân tích Kiến trúc Cổng Học vụ & ĐBCL Toàn trường HUTECH (`DKC`)](docs/HUTECH_University_Portal_Architecture_Analysis.md)
 - [Danh mục 59 Ngành Đào tạo (`DKC`) & Hệ thống Học phần HUTECH](docs/HUTECH_Majors_and_Courses_Catalog.md)
 - [Chuẩn Clean Code & Kiến trúc Hybrid Polyglot (.NET 9 + Python + TS + Dart)](docs/Coding_Standards_and_Polyglot_Architecture.md)

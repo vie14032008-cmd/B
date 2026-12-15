@@ -9,6 +9,7 @@ from typing import Any, Optional
 import openpyxl
 
 from doc_parser import extract_course_code_from_text  # noqa: E402
+from fast_excel import load_fast_workbook  # noqa: E402
 from services.shared.course_presets import COURSE_PRESETS  # noqa: E402
 from services.shared.schemas import CoursePreset, FormulaAnomaly, IngestionResult, ParsedStudentRecord  # noqa: E402
 from universal_inferrer import infer_and_parse_excel  # noqa: E402
@@ -674,105 +675,114 @@ def parse_excel_bytes(
     extracted_docs: Optional[list[dict[str, Any]]] = None,
     custom_preset: Optional[CoursePreset] = None,
 ) -> IngestionResult:
-    wb_val = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
-    wb_f = openpyxl.load_workbook(io.BytesIO(data), data_only=False)
+    wb_val = load_fast_workbook(data)
+    try:
+        raw_hint = (course_code or "").strip().upper()
+        if raw_hint in ("", "AUTO"):
+            raw_hint = ""
 
-    raw_hint = (course_code or "").strip().upper()
-    if raw_hint in ("", "AUTO"):
-        raw_hint = ""
+        detected_code = _detect_course_from_workbook(wb_val)
+        if not detected_code and extracted_docs:
+            for d in extracted_docs:
+                dc = (d.get("metadata") or {}).get("course_code")
+                if dc:
+                    detected_code = str(dc).upper()
+                    break
 
-    detected_code = _detect_course_from_workbook(wb_val)
-    if not detected_code and extracted_docs:
-        for d in extracted_docs:
-            dc = (d.get("metadata") or {}).get("course_code")
-            if dc:
-                detected_code = str(dc).upper()
-                break
+        target_code = raw_hint or detected_code or ""
+        canonical_code = "COS120" if target_code == "COS120_CHECKLIST" else target_code
 
-    target_code = raw_hint or detected_code or ""
-    canonical_code = "COS120" if target_code == "COS120_CHECKLIST" else target_code
+        errors: list[str] = []
+        warnings: list[str] = []
+        anomalies: list[FormulaAnomaly] = []
 
-    errors: list[str] = []
-    warnings: list[str] = []
-    anomalies: list[FormulaAnomaly] = []
+        if raw_hint and detected_code and detected_code != canonical_code:
+            errors.append(
+                f"Cảnh báo sai học phần (FR01): Tệp '{filename}' nhận diện là '{detected_code}', không khớp với học phần đang chọn '{target_code}'."
+            )
+            return IngestionResult(
+                course_code=target_code,
+                detected_course_code=detected_code,
+                class_code=class_code or "26DKHA1",
+                source_filename=filename,
+                source_format="xlsx",
+                errors=errors,
+            )
 
-    if raw_hint and detected_code and detected_code != canonical_code:
-        errors.append(
-            f"Cảnh báo sai học phần (FR01): Tệp '{filename}' nhận diện là '{detected_code}', không khớp với học phần đang chọn '{target_code}'."
-        )
+        sheets = set(wb_val.sheetnames)
+        builtin_match = False
+        if custom_preset is None and canonical_code in COURSE_PRESETS:
+            if (
+                ("Mẫu_bảng_điểm" in sheets and canonical_code == "COS321")
+                or ("Điểm Quá trình" in sheets and "Điểm thi CK" in sheets and canonical_code == "COS120")
+                or ("Rubric QT" in sheets and "Rubric CK" in sheets and canonical_code == "CMP6086")
+                or ("Bang1_QT" in sheets and "Bang2_CK" in sheets and canonical_code in ("CMP6086", "CMP1048"))
+                or ("BM05a" in sheets and canonical_code in ("CMP6086", "CMP1048"))
+            ):
+                builtin_match = True
+
+        if not builtin_match:
+            saved_preset = custom_preset
+            if saved_preset is None and canonical_code:
+                try:
+                    from services.shared.db import get_course_from_db
+
+                    saved_preset = get_course_from_db(canonical_code)
+                except Exception:
+                    saved_preset = None
+            res, _, _ = infer_and_parse_excel(
+                filename,
+                data,
+                extracted_docs=extracted_docs,
+                course_code_hint=target_code or None,
+                class_code_hint=class_code,
+                preset_override=saved_preset,
+            )
+            return res
+
+        records: list[ParsedStudentRecord] = []
+        meta = {"class_code": "", "group_code": "01", "lecturer_name": ""}
+
+        if "Mẫu_bảng_điểm" in sheets and canonical_code == "COS321":
+            wb_f = openpyxl.load_workbook(io.BytesIO(data), data_only=False)
+            try:
+                _detect_cos321_anomalies(wb_f, anomalies)
+            finally:
+                wb_f.close()
+            records, meta = _extract_cos321(wb_val, errors, warnings)
+        elif "Điểm Quá trình" in sheets and "Điểm thi CK" in sheets and canonical_code == "COS120":
+            wb_f = openpyxl.load_workbook(io.BytesIO(data), data_only=False)
+            try:
+                _detect_cos120_anomalies(wb_val, wb_f, anomalies)
+            finally:
+                wb_f.close()
+            records, meta = _extract_cos120(wb_val, errors, warnings)
+        elif "Rubric QT" in sheets and "Rubric CK" in sheets and canonical_code == "CMP6086":
+            records, meta = _extract_cmp6086_rubric(wb_val, errors, warnings)
+        elif "Bang1_QT" in sheets and "Bang2_CK" in sheets and canonical_code in ("CMP6086", "CMP1048"):
+            records, meta = _extract_tinh_clo(wb_val, canonical_code, errors, warnings)
+        elif "BM05a" in sheets and canonical_code in ("CMP6086", "CMP1048"):
+            records, meta = _extract_bm05a(wb_val, canonical_code, errors, warnings)
+
+        seen_ids: set[str] = set()
+        for rec in records:
+            if rec.student_id in seen_ids:
+                errors.append(f"Dòng {rec.row_no}: Trùng MSSV '{rec.student_id}'.")
+            else:
+                seen_ids.add(rec.student_id)
+
         return IngestionResult(
             course_code=target_code,
             detected_course_code=detected_code,
-            class_code=class_code or "26DKHA1",
+            class_code=class_code or meta["class_code"] or "26DKHA1",
+            group_code=meta["group_code"] or "01",
+            lecturer_name=meta["lecturer_name"] or "Bùi Danh Hường",
             source_filename=filename,
             source_format="xlsx",
+            students=records,
+            anomalies=anomalies,
             errors=errors,
+            warnings=warnings,
         )
-
-    sheets = set(wb_val.sheetnames)
-    builtin_match = False
-    if custom_preset is None and canonical_code in COURSE_PRESETS:
-        if (
-            ("Mẫu_bảng_điểm" in sheets and canonical_code == "COS321")
-            or ("Điểm Quá trình" in sheets and "Điểm thi CK" in sheets and canonical_code == "COS120")
-            or ("Rubric QT" in sheets and "Rubric CK" in sheets and canonical_code == "CMP6086")
-            or ("Bang1_QT" in sheets and "Bang2_CK" in sheets and canonical_code in ("CMP6086", "CMP1048"))
-            or ("BM05a" in sheets and canonical_code in ("CMP6086", "CMP1048"))
-        ):
-            builtin_match = True
-
-    if not builtin_match:
-        saved_preset = custom_preset
-        if saved_preset is None and canonical_code:
-            try:
-                from services.shared.db import get_course_from_db
-
-                saved_preset = get_course_from_db(canonical_code)
-            except Exception:
-                saved_preset = None
-        res, _, _ = infer_and_parse_excel(
-            filename,
-            data,
-            extracted_docs=extracted_docs,
-            course_code_hint=target_code or None,
-            class_code_hint=class_code,
-            preset_override=saved_preset,
-        )
-        return res
-
-    records: list[ParsedStudentRecord] = []
-    meta = {"class_code": "", "group_code": "01", "lecturer_name": ""}
-
-    if "Mẫu_bảng_điểm" in sheets and canonical_code == "COS321":
-        _detect_cos321_anomalies(wb_f, anomalies)
-        records, meta = _extract_cos321(wb_val, errors, warnings)
-    elif "Điểm Quá trình" in sheets and "Điểm thi CK" in sheets and canonical_code == "COS120":
-        _detect_cos120_anomalies(wb_val, wb_f, anomalies)
-        records, meta = _extract_cos120(wb_val, errors, warnings)
-    elif "Rubric QT" in sheets and "Rubric CK" in sheets and canonical_code == "CMP6086":
-        records, meta = _extract_cmp6086_rubric(wb_val, errors, warnings)
-    elif "Bang1_QT" in sheets and "Bang2_CK" in sheets and canonical_code in ("CMP6086", "CMP1048"):
-        records, meta = _extract_tinh_clo(wb_val, canonical_code, errors, warnings)
-    elif "BM05a" in sheets and canonical_code in ("CMP6086", "CMP1048"):
-        records, meta = _extract_bm05a(wb_val, canonical_code, errors, warnings)
-
-    seen_ids: set[str] = set()
-    for rec in records:
-        if rec.student_id in seen_ids:
-            errors.append(f"Dòng {rec.row_no}: Trùng MSSV '{rec.student_id}'.")
-        else:
-            seen_ids.add(rec.student_id)
-
-    return IngestionResult(
-        course_code=target_code,
-        detected_course_code=detected_code,
-        class_code=class_code or meta["class_code"] or "26DKHA1",
-        group_code=meta["group_code"] or "01",
-        lecturer_name=meta["lecturer_name"] or "Bùi Danh Hường",
-        source_filename=filename,
-        source_format="xlsx",
-        students=records,
-        anomalies=anomalies,
-        errors=errors,
-        warnings=warnings,
-    )
+    finally:
+        wb_val.close()

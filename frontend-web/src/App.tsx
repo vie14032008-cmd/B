@@ -1,19 +1,16 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   Badge,
   Box,
   Button,
+  Loader,
   Page,
   SectionHelper,
   Tabs,
   Text,
 } from "@wix/design-system";
 import { AuthGate } from "./components/AuthGate";
-import { ShowcaseTab } from "./components/ShowcaseTab";
 import { WorkspaceTab } from "./components/WorkspaceTab";
-import { AnalyticsTab } from "./components/AnalyticsTab";
-import { AgentConsoleTab } from "./components/AgentConsoleTab";
-import { HutechCatalogTab, type HutechSubject } from "./components/HutechCatalogTab";
 import { apiClient } from "./services/api";
 import { OFFLINE_COURSES } from "./data/offlineFallback";
 import hutechLogoUrl from "./assets/hutech-logo.png";
@@ -25,6 +22,20 @@ import type {
   CoursePreset,
   RegisterPayload,
 } from "./types/qt06";
+import type { HutechSubject } from "./components/HutechCatalogTab";
+
+const ShowcaseTab = lazy(() =>
+  import("./components/ShowcaseTab").then((m) => ({ default: m.ShowcaseTab }))
+);
+const AnalyticsTab = lazy(() =>
+  import("./components/AnalyticsTab").then((m) => ({ default: m.AnalyticsTab }))
+);
+const AgentConsoleTab = lazy(() =>
+  import("./components/AgentConsoleTab").then((m) => ({ default: m.AgentConsoleTab }))
+);
+const HutechCatalogTab = lazy(() =>
+  import("./components/HutechCatalogTab").then((m) => ({ default: m.HutechCatalogTab }))
+);
 
 function getRoleLabelVi(role: string): string {
   switch (role) {
@@ -51,6 +62,9 @@ export const App: React.FC = () => {
   const [batches, setBatches] = useState<BatchListItemDTO[]>([]);
   const [activeBatch, setActiveBatch] = useState<BatchDetailDTO | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exportingKind, setExportingKind] = useState<string | null>(null);
+  const sseDebounceRef = useRef<number | null>(null);
+  const sseAbortRef = useRef<AbortController | null>(null);
   const [banner, setBanner] = useState<{
     skin: "success" | "warning" | "danger" | "standard";
     text: string;
@@ -96,24 +110,45 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [banner]);
 
-  // Silent SSE live sync when authenticated (no UI debug bars)
+  // Scoped SSE live sync with 400ms debounce & AbortController (zero thundering herd)
   useEffect(() => {
     if (!user) return;
     let sse: EventSource | null = null;
     try {
       sse = new EventSource(apiClient.getSseUrl());
-      const refreshBatches = () => {
-        void apiClient.getBatches().then((res) => {
-          setBatches(res.data);
-        });
+      const scheduleRefreshBatches = () => {
+        if (sseDebounceRef.current !== null) {
+          window.clearTimeout(sseDebounceRef.current);
+        }
+        sseDebounceRef.current = window.setTimeout(() => {
+          sseAbortRef.current?.abort();
+          const controller = new AbortController();
+          sseAbortRef.current = controller;
+          void apiClient
+            .getBatches(controller.signal)
+            .then((res) => {
+              if (!controller.signal.aborted) {
+                setBatches(res.data);
+              }
+            })
+            .catch(() => {
+              // ignore aborted/offline refreshes
+            });
+        }, 400);
       };
-      sse.addEventListener("batch_created", refreshBatches);
-      sse.addEventListener("batch_updated", refreshBatches);
-      sse.addEventListener("batch_finalized", refreshBatches);
+      sse.addEventListener("batch_created", scheduleRefreshBatches);
+      sse.addEventListener("batch_updated", scheduleRefreshBatches);
+      sse.addEventListener("batch_recalculated", scheduleRefreshBatches);
+      sse.addEventListener("batch_finalized", scheduleRefreshBatches);
     } catch {
       // ignore when gateway offline
     }
     return () => {
+      if (sseDebounceRef.current !== null) {
+        window.clearTimeout(sseDebounceRef.current);
+        sseDebounceRef.current = null;
+      }
+      sseAbortRef.current?.abort();
       sse?.close();
     };
   }, [user]);
@@ -354,17 +389,23 @@ export const App: React.FC = () => {
   };
 
   const handleExport = async (batchId: number | string, kind: string) => {
-    const res = await apiClient.downloadExport(batchId, kind);
-    if (res.offline) {
-      setBanner({
-        skin: "warning",
-        text: `Hệ thống xuất tệp '${kind}' cần kết nối máy chủ QT06 ĐBCL.`,
-      });
-    } else {
-      setBanner({
-        skin: "success",
-        text: `Đang tải xuống biểu mẫu '${kind}' từ Đợt #${batchId}.`,
-      });
+    if (exportingKind !== null) return;
+    setExportingKind(kind);
+    try {
+      const res = await apiClient.downloadExport(batchId, kind);
+      if (res.offline) {
+        setBanner({
+          skin: "warning",
+          text: `Hệ thống xuất tệp '${kind}' cần kết nối máy chủ QT06 ĐBCL.`,
+        });
+      } else {
+        setBanner({
+          skin: "success",
+          text: `Đang tải xuống biểu mẫu '${kind}' từ Đợt #${batchId}.`,
+        });
+      }
+    } finally {
+      setExportingKind(null);
     }
   };
 
@@ -507,56 +548,65 @@ export const App: React.FC = () => {
 
         <Page.Content>
           <Box direction="vertical" gap="SP3" paddingBottom="SP6">
-            {activeTabId === 1 && (
-              <ShowcaseTab
-                courses={courses}
-                onGoWorkspace={() => setActiveTabId(2)}
-                onGoAnalytics={() => setActiveTabId(3)}
-                onGoAgent={() => setActiveTabId(4)}
-                onGoCatalog={() => setActiveTabId(5)}
-              />
-            )}
+            <Suspense
+              fallback={
+                <Box align="center" padding="SP6">
+                  <Loader size="medium" text="Đang tải phân hệ QT06..." />
+                </Box>
+              }
+            >
+              {activeTabId === 1 && (
+                <ShowcaseTab
+                  courses={courses}
+                  onGoWorkspace={() => setActiveTabId(2)}
+                  onGoAnalytics={() => setActiveTabId(3)}
+                  onGoAgent={() => setActiveTabId(4)}
+                  onGoCatalog={() => setActiveTabId(5)}
+                />
+              )}
 
-            {activeTabId === 2 && (
-              <WorkspaceTab
-                user={user}
-                courses={courses}
-                selectedCourseCode={selectedCourseCode}
-                onSelectCourse={setSelectedCourseCode}
-                batches={batches}
-                activeBatch={activeBatch}
-                busy={busy}
-                onUploadFile={handleUploadFile}
-                onInferCourse={handleInferCourse}
-                onUploadWithPreset={handleUploadWithPreset}
-                onTriggerDemo={handleTriggerDemo}
-                onOpenBatch={handleOpenBatch}
-              />
-            )}
+              {activeTabId === 2 && (
+                <WorkspaceTab
+                  user={user}
+                  courses={courses}
+                  selectedCourseCode={selectedCourseCode}
+                  onSelectCourse={setSelectedCourseCode}
+                  batches={batches}
+                  activeBatch={activeBatch}
+                  busy={busy}
+                  onUploadFile={handleUploadFile}
+                  onInferCourse={handleInferCourse}
+                  onUploadWithPreset={handleUploadWithPreset}
+                  onTriggerDemo={handleTriggerDemo}
+                  onOpenBatch={handleOpenBatch}
+                />
+              )}
 
-            {activeTabId === 3 && (
-              <AnalyticsTab
-                batch={activeBatch}
-                busy={busy}
-                onReconcile={handleReconcile}
-                onFinalize={handleFinalize}
-                onExport={handleExport}
-                onGoWorkspace={() => setActiveTabId(2)}
-              />
-            )}
+              {activeTabId === 3 && (
+                <AnalyticsTab
+                  batch={activeBatch}
+                  busy={busy}
+                  exportingKind={exportingKind}
+                  onReconcile={handleReconcile}
+                  onFinalize={handleFinalize}
+                  onExport={handleExport}
+                  onGoWorkspace={() => setActiveTabId(2)}
+                />
+              )}
 
-            {activeTabId === 4 && (
-              <AgentConsoleTab
-                user={user}
-                activeBatch={activeBatch}
-                busy={busy}
-                onAskAgent={handleAskAgent}
-              />
-            )}
+              {activeTabId === 4 && (
+                <AgentConsoleTab
+                  user={user}
+                  activeBatch={activeBatch}
+                  busy={busy}
+                  onAskAgent={handleAskAgent}
+                />
+              )}
 
-            {activeTabId === 5 && (
-              <HutechCatalogTab onOpenSubjectInQt06={handleOpenSubjectInQt06} />
-            )}
+              {activeTabId === 5 && (
+                <HutechCatalogTab onOpenSubjectInQt06={handleOpenSubjectInQt06} />
+              )}
+            </Suspense>
           </Box>
         </Page.Content>
       </Page>

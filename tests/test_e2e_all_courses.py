@@ -59,6 +59,7 @@ def _assert_clean_bm04_and_bm05(client: TestClient, bid: int, headers: dict[str,
     assert r4.status_code == 200
     wb4 = openpyxl.load_workbook(io.BytesIO(r4.content), data_only=False)
     assert wb4._external_links == []
+    assert len(wb4["Sheet1"].merged_cells.ranges) >= 25
     ws4 = wb4["Sheet1"]
     t2_formulas = [
         str(ws4.cell(r, 4).value)
@@ -72,6 +73,9 @@ def _assert_clean_bm04_and_bm05(client: TestClient, bid: int, headers: dict[str,
     wb5 = openpyxl.load_workbook(io.BytesIO(r5.content), data_only=False)
     assert wb5._external_links == []
     ws_a, ws_b = wb5["BM05a"], wb5["BM05b"]
+    assert len(ws_a.merged_cells.ranges) >= 20
+    assert len(ws_b.merged_cells.ranges) >= 150
+    assert len(ws_b._charts) == 3
     assert ws_a["N20"].value is None
     assert ws_a["B28"].value is None
     for row in ws_a.iter_rows(values_only=True):
@@ -156,6 +160,7 @@ def test_cmp6086_xlsx_and_zip_match_golden(client: TestClient):
     assert wb_t["TongHop_CLO"]["F5"].value == "=Bang1_QT!K5+Bang2_CK!J5"
     assert wb_t["TongHop_CLO"]["M4"].value == "Lệch"
     assert "COUNTIF" in str(wb_t["TongHop_CLO"]["E18"].value)
+    assert len(wb_t["TongHop_CLO"]._charts) >= 1
 
     r5a = client.get(f"/api/v1/batches/{bid}/export/bm05ab", headers=headers)
     wb_5 = openpyxl.load_workbook(io.BytesIO(r5a.content), data_only=False)
@@ -165,6 +170,7 @@ def test_cmp6086_xlsx_and_zip_match_golden(client: TestClient):
 
     r6 = client.get(f"/api/v1/batches/{bid}/export/bm06", headers=headers)
     wb_6 = openpyxl.load_workbook(io.BytesIO(r6.content), data_only=False)
+    assert len(wb_6["CLO1"].merged_cells.ranges) >= 12
     assert "CW1" in str(wb_6["CLO1"]["E14"].value)
     assert wb_6["CLO1"]["D18"].value == 0.75
     assert wb_6["CLO1"]["E18"].value == 7.5
@@ -174,6 +180,9 @@ def test_cmp6086_xlsx_and_zip_match_golden(client: TestClient):
     assert r_rd.status_code == 200
     d_rub = docx.Document(io.BytesIO(r_rd.content))
     assert len(d_rub.tables) >= 3
+    assert len(d_rub.tables[0].columns) == 6
+    qt_descs = {d_rub.tables[1].rows[r].cells[3].text.strip() for r in range(1, len(d_rub.tables[1].rows))}
+    assert len(qt_descs) >= 3, f"Expected criterion-specific Rubric descriptors, got {qt_descs}"
 
     r_sd = client.get(f"/api/v1/batches/{bid}/export/so_theo_doi_docx", headers=headers)
     assert r_sd.status_code == 200

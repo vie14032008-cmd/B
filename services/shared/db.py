@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,8 @@ from services.shared.schemas import CoursePreset
 
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "qt06_platform.db"
+_INIT_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[str] = set()
 
 
 def get_db_path() -> Path:
@@ -29,23 +32,35 @@ def _now_iso() -> str:
 
 
 @contextmanager
-def get_conn(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
+def get_conn(db_path: Optional[Path] = None, *, read_only: bool = False) -> Iterator[sqlite3.Connection]:
     path = db_path or get_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn = sqlite3.connect(str(path), timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 10000;")
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    conn.execute("PRAGMA cache_size = -16000;")
     try:
         yield conn
-        conn.commit()
+        if not read_only:
+            conn.commit()
     finally:
         conn.close()
 
 
 def init_db(db_path: Optional[Path] = None) -> None:
-    with get_conn(db_path) as conn:
-        conn.executescript(
+    path = db_path or get_db_path()
+    key = str(path.resolve())
+    if key in _INITIALIZED_DBS and path.exists() and path.stat().st_size > 0:
+        return
+    with _INIT_LOCK:
+        if key in _INITIALIZED_DBS and path.exists() and path.stat().st_size > 0:
+            return
+        with get_conn(path) as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS courses (
                 code TEXT PRIMARY KEY,
@@ -139,30 +154,42 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 is_custom INTEGER NOT NULL DEFAULT 1,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS idx_batches_owner_updated
+                ON batches(owner_username, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_batches_faculty_dept_updated
+                ON batches(faculty_code, department_code, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_batches_course
+                ON batches(course_code);
+            CREATE INDEX IF NOT EXISTS idx_student_scores_batch_row
+                ON student_scores(batch_id, row_no);
+            CREATE INDEX IF NOT EXISTS idx_reconcile_batch
+                ON reconciliation_decisions(batch_id);
             """
-        )
-
-        # Safe ALTER TABLE migration for existing DBs lacking faculty_code / department_code on batches
-        existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(batches)").fetchall()}
-        if "faculty_code" not in existing_cols:
-            conn.execute("ALTER TABLE batches ADD COLUMN faculty_code TEXT NOT NULL DEFAULT 'CNTT'")
-        if "department_code" not in existing_cols:
-            conn.execute("ALTER TABLE batches ADD COLUMN department_code TEXT NOT NULL DEFAULT 'BM_KHDL'")
-
-        now = _now_iso()
-        for code, preset in COURSE_PRESETS.items():
-            conn.execute(
-                """
-                INSERT INTO courses (code, name, version, config_json, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(code) DO UPDATE SET
-                    name = excluded.name,
-                    version = excluded.version,
-                    config_json = excluded.config_json,
-                    updated_at = excluded.updated_at
-                """,
-                (code, preset.name, preset.version, preset.model_dump_json(), now),
             )
+
+            # Safe ALTER TABLE migration for existing DBs lacking faculty_code / department_code on batches
+            existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(batches)").fetchall()}
+            if "faculty_code" not in existing_cols:
+                conn.execute("ALTER TABLE batches ADD COLUMN faculty_code TEXT NOT NULL DEFAULT 'CNTT'")
+            if "department_code" not in existing_cols:
+                conn.execute("ALTER TABLE batches ADD COLUMN department_code TEXT NOT NULL DEFAULT 'BM_KHDL'")
+
+            now = _now_iso()
+            for code, preset in COURSE_PRESETS.items():
+                conn.execute(
+                    """
+                    INSERT INTO courses (code, name, version, config_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(code) DO UPDATE SET
+                        name = excluded.name,
+                        version = excluded.version,
+                        config_json = excluded.config_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (code, preset.name, preset.version, preset.model_dump_json(), now),
+                )
+        _INITIALIZED_DBS.add(key)
 
 
 def upsert_user(
@@ -242,14 +269,14 @@ def get_user_by_username(
     db_path: Optional[Path] = None,
 ) -> Optional[dict[str, Any]]:
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         row = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
         return _row_to_user_dict(row) if row is not None else None
 
 
 def list_users(*, db_path: Optional[Path] = None) -> list[dict[str, Any]]:
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         rows = conn.execute("SELECT * FROM users ORDER BY created_at ASC, username ASC").fetchall()
         return [_row_to_user_dict(r) for r in rows]
 
@@ -300,7 +327,7 @@ def get_course_from_db(
     if not code:
         return None
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         row = conn.execute("SELECT config_json FROM courses WHERE code = ?", (code,)).fetchone()
         if row is None:
             return None
@@ -309,7 +336,7 @@ def get_course_from_db(
 
 def list_all_courses(db_path: Optional[Path] = None) -> list[CoursePreset]:
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         rows = conn.execute(
             """
             SELECT c.config_json, COALESCE(m.is_custom, 0) AS is_custom
@@ -330,7 +357,7 @@ def is_custom_course_accessible(
     if code in COURSE_PRESETS:
         return False
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         row = conn.execute("SELECT owner_username FROM course_meta WHERE code = ?", (code,)).fetchone()
         if row is None:
             # New unseen course code not yet persisted — allow lecturer to create/upload it
@@ -343,12 +370,56 @@ def list_custom_course_codes_for_user(
     db_path: Optional[Path] = None,
 ) -> list[str]:
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         rows = conn.execute(
             "SELECT code FROM course_meta WHERE owner_username = ?",
             (username,),
         ).fetchall()
         return [r["code"] for r in rows]
+
+
+_STUDENT_SCORE_INSERT_SQL = """
+    INSERT INTO student_scores (
+        batch_id, row_no, student_id, last_name, first_name, class_name,
+        raw_scores_json, source_cells_json, absent_fields_json, is_absent,
+        excel_qt, excel_ck, excel_total,
+        calc_qt_raw, calc_qt, calc_ck_raw, calc_ck,
+        calc_total, calc_total_mround, letter_grade,
+        clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+
+def _build_student_score_rows(batch_id: int, students: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    return [
+        (
+            batch_id,
+            st["row_no"],
+            st["student_id"],
+            st["last_name"],
+            st["first_name"],
+            st.get("class_name", ""),
+            json.dumps(st.get("raw_scores", {}), ensure_ascii=False),
+            json.dumps(st.get("source_cells", {}), ensure_ascii=False),
+            json.dumps(st.get("absent_fields", []), ensure_ascii=False),
+            1 if st.get("is_absent") else 0,
+            st.get("excel_qt"),
+            st.get("excel_ck"),
+            st.get("excel_total"),
+            st.get("calc_qt_raw"),
+            st.get("calc_qt"),
+            st.get("calc_ck_raw"),
+            st.get("calc_ck"),
+            st.get("calc_total"),
+            st.get("calc_total_mround"),
+            st.get("letter_grade", "F"),
+            json.dumps(st.get("clo_scores", {}), ensure_ascii=False),
+            json.dumps(st.get("clo_passed", {}), ensure_ascii=False),
+            1 if st.get("has_discrepancy") else 0,
+            json.dumps(st.get("discrepancy_fields", []), ensure_ascii=False),
+        )
+        for st in students
+    ]
 
 
 def replace_batch_recalculation(
@@ -361,47 +432,11 @@ def replace_batch_recalculation(
 ) -> Optional[dict[str, Any]]:
     init_db(db_path)
     now = _now_iso()
+    rows = _build_student_score_rows(batch_id, students)
     with get_conn(db_path) as conn:
         conn.execute("DELETE FROM student_scores WHERE batch_id = ?", (batch_id,))
-        for st in students:
-            conn.execute(
-                """
-                INSERT INTO student_scores (
-                    batch_id, row_no, student_id, last_name, first_name, class_name,
-                    raw_scores_json, source_cells_json, absent_fields_json, is_absent,
-                    excel_qt, excel_ck, excel_total,
-                    calc_qt_raw, calc_qt, calc_ck_raw, calc_ck,
-                    calc_total, calc_total_mround, letter_grade,
-                    clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    batch_id,
-                    st["row_no"],
-                    st["student_id"],
-                    st["last_name"],
-                    st["first_name"],
-                    st.get("class_name", ""),
-                    json.dumps(st.get("raw_scores", {}), ensure_ascii=False),
-                    json.dumps(st.get("source_cells", {}), ensure_ascii=False),
-                    json.dumps(st.get("absent_fields", []), ensure_ascii=False),
-                    1 if st.get("is_absent") else 0,
-                    st.get("excel_qt"),
-                    st.get("excel_ck"),
-                    st.get("excel_total"),
-                    st.get("calc_qt_raw"),
-                    st.get("calc_qt"),
-                    st.get("calc_ck_raw"),
-                    st.get("calc_ck"),
-                    st.get("calc_total"),
-                    st.get("calc_total_mround"),
-                    st.get("letter_grade", "F"),
-                    json.dumps(st.get("clo_scores", {}), ensure_ascii=False),
-                    json.dumps(st.get("clo_passed", {}), ensure_ascii=False),
-                    1 if st.get("has_discrepancy") else 0,
-                    json.dumps(st.get("discrepancy_fields", []), ensure_ascii=False),
-                ),
-            )
+        if rows:
+            conn.executemany(_STUDENT_SCORE_INSERT_SQL, rows)
         conn.execute(
             "UPDATE batches SET summary_json = ?, status = ?, updated_at = ? WHERE id = ?",
             (json.dumps(summary, ensure_ascii=False), status, now, batch_id),
@@ -465,45 +500,9 @@ def create_batch(
             ),
         )
         batch_id = int(cur.lastrowid)
-        for st in students:
-            conn.execute(
-                """
-                INSERT INTO student_scores (
-                    batch_id, row_no, student_id, last_name, first_name, class_name,
-                    raw_scores_json, source_cells_json, absent_fields_json, is_absent,
-                    excel_qt, excel_ck, excel_total,
-                    calc_qt_raw, calc_qt, calc_ck_raw, calc_ck,
-                    calc_total, calc_total_mround, letter_grade,
-                    clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    batch_id,
-                    st["row_no"],
-                    st["student_id"],
-                    st["last_name"],
-                    st["first_name"],
-                    st.get("class_name", ""),
-                    json.dumps(st.get("raw_scores", {}), ensure_ascii=False),
-                    json.dumps(st.get("source_cells", {}), ensure_ascii=False),
-                    json.dumps(st.get("absent_fields", []), ensure_ascii=False),
-                    1 if st.get("is_absent") else 0,
-                    st.get("excel_qt"),
-                    st.get("excel_ck"),
-                    st.get("excel_total"),
-                    st.get("calc_qt_raw"),
-                    st.get("calc_qt"),
-                    st.get("calc_ck_raw"),
-                    st.get("calc_ck"),
-                    st.get("calc_total"),
-                    st.get("calc_total_mround"),
-                    st.get("letter_grade", "F"),
-                    json.dumps(st.get("clo_scores", {}), ensure_ascii=False),
-                    json.dumps(st.get("clo_passed", {}), ensure_ascii=False),
-                    1 if st.get("has_discrepancy") else 0,
-                    json.dumps(st.get("discrepancy_fields", []), ensure_ascii=False),
-                ),
-            )
+        rows = _build_student_score_rows(batch_id, students)
+        if rows:
+            conn.executemany(_STUDENT_SCORE_INSERT_SQL, rows)
         return batch_id
 
 
@@ -516,7 +515,7 @@ def list_batches(
     db_path: Optional[Path] = None,
 ) -> list[dict[str, Any]]:
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         query = """
             SELECT b.*, c.name AS course_name,
                    (SELECT COUNT(*) FROM student_scores s WHERE s.batch_id = b.id) AS student_count,
@@ -580,7 +579,7 @@ def get_batch_detail(
     db_path: Optional[Path] = None,
 ) -> Optional[dict[str, Any]]:
     init_db(db_path)
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, read_only=True) as conn:
         b = conn.execute(
             """
             SELECT b.*, c.name AS course_name

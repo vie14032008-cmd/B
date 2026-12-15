@@ -10,6 +10,7 @@ from typing import Any, Optional
 import openpyxl
 
 from doc_parser import extract_course_code_from_text
+from fast_excel import load_fast_workbook
 from services.shared.schemas import (
     AssessmentCriterion,
     CloDefinition,
@@ -603,8 +604,33 @@ def infer_and_parse_excel(
     preset_override: Optional[CoursePreset] = None,
 ) -> tuple[IngestionResult, Optional[CoursePreset], list[dict[str, Any]]]:
     """Universal Zero-Template Excel Parser + CoursePreset Auto-Inferrer."""
-    wb_val = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+    wb_val = load_fast_workbook(data)
     wb_f = openpyxl.load_workbook(io.BytesIO(data), data_only=False)
+    try:
+        return _infer_and_parse_excel_impl(
+            wb_val,
+            wb_f,
+            filename,
+            extracted_docs=extracted_docs,
+            course_code_hint=course_code_hint,
+            class_code_hint=class_code_hint,
+            preset_override=preset_override,
+        )
+    finally:
+        wb_val.close()
+        wb_f.close()
+
+
+def _infer_and_parse_excel_impl(
+    wb_val: Any,
+    wb_f: openpyxl.Workbook,
+    filename: str,
+    *,
+    extracted_docs: Optional[list[dict[str, Any]]] = None,
+    course_code_hint: Optional[str] = None,
+    class_code_hint: Optional[str] = None,
+    preset_override: Optional[CoursePreset] = None,
+) -> tuple[IngestionResult, Optional[CoursePreset], list[dict[str, Any]]]:
     docs = extracted_docs or []
     doc_info = _enrich_from_docs(docs)
     wb_meta = _extract_workbook_metadata(wb_val)

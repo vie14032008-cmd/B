@@ -10,6 +10,7 @@ from typing import Any
 
 import pymupdf
 
+from rubric_descriptors import assessment_tool_name, describe_rubric_levels
 from services.shared.course_presets import resolve_course_preset
 
 
@@ -160,15 +161,16 @@ def _criterion_table_rows_html(criteria: list[Any], comp: str) -> str:
             continue
         clos_str = ", ".join(cr.clo_splits.keys()) or "Ngoài CLO"
         pct_str = f"{round(cr.weight_hp * 100, 1):g}%"
+        tot_txt, kha_txt, tb_txt, yeu_txt = describe_rubric_levels(cr)
         rows_html.append(
             "<tr>"
             f"<td><b>{html.escape(clos_str)}</b></td>"
             f"<td><b>{html.escape(cr.key)}</b>: {html.escape(cr.label)}</td>"
             f"<td class='c'>{html.escape(pct_str)}</td>"
-            "<td>Đáp ứng xuất sắc, chính xác và đầy đủ yêu cầu của tiêu chí.</td>"
-            "<td>Đáp ứng tốt phần lớn yêu cầu, còn sai sót nhỏ không ảnh hưởng kết quả chính.</td>"
-            "<td>Đạt mức yêu cầu cơ bản tối thiểu; thiếu giải thích chi tiết hoặc còn thiếu sót.</td>"
-            "<td>Không đạt yêu cầu tối thiểu hoặc vắng/không nộp bài.</td>"
+            f"<td>{html.escape(tot_txt)}</td>"
+            f"<td>{html.escape(kha_txt)}</td>"
+            f"<td>{html.escape(tb_txt)}</td>"
+            f"<td>{html.escape(yeu_txt)}</td>"
             "<td class='c'>….</td>"
             "</tr>"
         )
@@ -198,6 +200,7 @@ def export_rubric_pdf(batch: dict[str, Any]) -> bytes:
             f"<td>{html.escape(comp_txt)}</td>"
             f"<td>{html.escape(cr.key)} – {html.escape(cr.label)}</td>"
             f"<td class='c'>{round(cr.weight_hp * 100, 1):g}%</td>"
+            f"<td>{html.escape(assessment_tool_name(cr))}</td>"
             f"<td class='c'>{cr.max_raw:g}</td>"
             "</tr>"
         )
@@ -272,11 +275,12 @@ def export_rubric_pdf(batch: dict[str, Any]) -> bytes:
       <table>
         <thead>
           <tr>
-            <th style="width:12%">CĐR (CLO)</th>
-            <th style="width:24%">Thành phần đánh giá</th>
-            <th style="width:40%">Tiêu chí / Bài đánh giá</th>
-            <th style="width:12%">Trọng số HP</th>
-            <th style="width:12%">Thang điểm</th>
+            <th style="width:11%">CĐR (CLO)</th>
+            <th style="width:21%">Thành phần đánh giá</th>
+            <th style="width:28%">Tiêu chí / Bài đánh giá</th>
+            <th style="width:10%">Trọng số HP</th>
+            <th style="width:20%">Công cụ đánh giá</th>
+            <th style="width:10%">Thang điểm</th>
           </tr>
         </thead>
         <tbody>{"".join(overview_rows)}</tbody>
