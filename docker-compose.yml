@@ -3,62 +3,116 @@ services:
     build:
       context: .
       dockerfile: services/ingestion-service/Dockerfile
+    restart: unless-stopped
     ports:
       - "8001:8001"
     environment:
       - DATA_GV_DIR=/data_GV
     volumes:
-      - ../data_GV:/data_GV:ro
+      - ${DATA_GV_HOST_DIR:-./sample_data}:/data_GV:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   clo-engine-service:
     build:
       context: .
       dockerfile: services/clo-engine-service/Dockerfile
+    restart: unless-stopped
     ports:
       - "8002:8002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   export-service:
     build:
       context: .
       dockerfile: services/export-service/Dockerfile
+    restart: unless-stopped
     ports:
       - "8003:8003"
     environment:
-      - QT06_TEMPLATES_DIR=/app/Project/excel_templates
+      - QT06_TEMPLATES_DIR=${QT06_TEMPLATES_DIR:-/app/Project/excel_templates}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   agent-service:
     build:
       context: .
       dockerfile: services/agent-service/Dockerfile
+    restart: unless-stopped
     ports:
       - "8004:8004"
     environment:
-      - QT06_DB_PATH=/app/services/data/qt06_platform.db
+      - QT06_DB_PATH=${QT06_DB_PATH:-/app/services/data/qt06_platform.db}
     volumes:
       - qt06_data:/app/services/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   api-gateway:
     build:
       context: .
       dockerfile: services/api-gateway/Dockerfile
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${GATEWAY_PORT:-8000}:8000"
     environment:
-      - SERVICE_MODE=distributed
+      - SERVICE_MODE=${SERVICE_MODE:-distributed}
       - INGESTION_SERVICE_URL=http://ingestion-service:8001
       - CLO_ENGINE_URL=http://clo-engine-service:8002
       - EXPORT_SERVICE_URL=http://export-service:8003
       - AGENT_SERVICE_URL=http://agent-service:8004
-      - QT06_DB_PATH=/app/services/data/qt06_platform.db
+      - QT06_DB_PATH=${QT06_DB_PATH:-/app/services/data/qt06_platform.db}
       - DATA_GV_DIR=/data_GV
+      - QT06_TEMPLATES_DIR=${QT06_TEMPLATES_DIR:-/app/Project/excel_templates}
+      - QT06_JWT_SECRET=${QT06_JWT_SECRET:-qt06-local-dev-jwt-key-32bytes-minimum-hmac}
+      - QT06_DEMO_PASS=${QT06_DEMO_PASS:-demo1234}
+      - QT06_ADMIN_PASS=${QT06_ADMIN_PASS:-admin1234}
     volumes:
       - qt06_data:/app/services/data
-      - ../data_GV:/data_GV:ro
+      - ${DATA_GV_HOST_DIR:-./sample_data}:/data_GV:ro
     depends_on:
-      - ingestion-service
-      - clo-engine-service
-      - export-service
-      - agent-service
+      ingestion-service:
+        condition: service_healthy
+      clo-engine-service:
+        condition: service_healthy
+      export-service:
+        condition: service_healthy
+      agent-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 12s
+
+  frontend-web:
+    build:
+      context: ./frontend-web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-4173}:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
 
 volumes:
   qt06_data:

@@ -1,7 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
-RUN pip install --no-cache-dir fastapi uvicorn pydantic openpyxl python-docx
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir fastapi uvicorn pydantic openpyxl python-docx pymupdf
 COPY services/shared /app/services/shared
 COPY services/__init__.py /app/services/__init__.py
 COPY Project/excel_templates /app/Project/excel_templates

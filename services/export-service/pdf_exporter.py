@@ -13,10 +13,40 @@ import pymupdf
 from services.shared.course_presets import resolve_course_preset
 
 
-def _windows_fonts_dir() -> Path | None:
-    candidate = Path(r"C:\Windows\Fonts")
-    if candidate.exists() and (candidate / "times.ttf").exists():
-        return candidate
+def _resolve_vn_fonts() -> tuple[Path, dict[str, str]] | None:
+    """Resolve cross-platform Vietnamese TrueType fonts across Windows and Linux Docker."""
+    candidates = [
+        (
+            Path(r"C:\Windows\Fonts"),
+            {
+                "serif_reg": "times.ttf",
+                "serif_bold": "timesbd.ttf",
+                "sans_reg": "arial.ttf",
+                "sans_bold": "arialbd.ttf",
+            },
+        ),
+        (
+            Path("/usr/share/fonts/truetype/liberation"),
+            {
+                "serif_reg": "LiberationSerif-Regular.ttf",
+                "serif_bold": "LiberationSerif-Bold.ttf",
+                "sans_reg": "LiberationSans-Regular.ttf",
+                "sans_bold": "LiberationSans-Bold.ttf",
+            },
+        ),
+        (
+            Path("/usr/share/fonts/truetype/dejavu"),
+            {
+                "serif_reg": "DejaVuSerif.ttf",
+                "serif_bold": "DejaVuSerif-Bold.ttf",
+                "sans_reg": "DejaVuSans.ttf",
+                "sans_bold": "DejaVuSans-Bold.ttf",
+            },
+        ),
+    ]
+    for folder, names in candidates:
+        if folder.exists() and (folder / names["serif_reg"]).exists():
+            return folder, names
     return None
 
 
@@ -46,17 +76,21 @@ def render_clo_chart_png(batch: dict[str, Any]) -> bytes:
     page = doc.new_page(width=w, height=h)
     page.draw_rect(pymupdf.Rect(0, 0, w, h), color=(0.85, 0.88, 0.92), fill=(1, 1, 1), width=1)
 
-    fonts_dir = _windows_fonts_dir()
+    resolved = _resolve_vn_fonts()
     font_name = "helv"
     font_bold = "hebo"
-    if fonts_dir and (fonts_dir / "arial.ttf").exists():
-        page.insert_font(fontname="vn_reg", fontfile=str(fonts_dir / "arial.ttf"))
-        font_name = "vn_reg"
-        if (fonts_dir / "arialbd.ttf").exists():
-            page.insert_font(fontname="vn_bold", fontfile=str(fonts_dir / "arialbd.ttf"))
-            font_bold = "vn_bold"
-        else:
-            font_bold = "vn_reg"
+    if resolved:
+        fonts_dir, font_files = resolved
+        sans_reg = fonts_dir / font_files["sans_reg"]
+        sans_bold = fonts_dir / font_files["sans_bold"]
+        if sans_reg.exists():
+            page.insert_font(fontname="vn_reg", fontfile=str(sans_reg))
+            font_name = "vn_reg"
+            if sans_bold.exists():
+                page.insert_font(fontname="vn_bold", fontfile=str(sans_bold))
+                font_bold = "vn_bold"
+            else:
+                font_bold = "vn_reg"
 
     title = f"Kết quả mức độ đạt CĐR học phần {preset.code} ({batch.get('class_code', '')})"
     page.insert_text((28, 28), title, fontname=font_bold, fontsize=12, color=(0.12, 0.25, 0.45))
@@ -192,13 +226,15 @@ def export_rubric_pdf(batch: dict[str, Any]) -> bytes:
         </table>
         """
 
-    fonts_dir = _windows_fonts_dir()
+    resolved = _resolve_vn_fonts()
+    fonts_dir = resolved[0] if resolved else None
+    font_files = resolved[1] if resolved else None
     archive = pymupdf.Archive(str(fonts_dir)) if fonts_dir else None
     font_css = (
-        "@font-face { font-family: 'VNSerif'; src: url('times.ttf'); font-weight: normal; }\n"
-        "@font-face { font-family: 'VNSerif'; src: url('timesbd.ttf'); font-weight: bold; }\n"
+        f"@font-face {{ font-family: 'VNSerif'; src: url('{font_files['serif_reg']}'); font-weight: normal; }}\n"
+        f"@font-face {{ font-family: 'VNSerif'; src: url('{font_files['serif_bold']}'); font-weight: bold; }}\n"
         "body { font-family: 'VNSerif', serif; font-size: 9.5pt; color: #1a202c; line-height: 1.35; }\n"
-        if fonts_dir
+        if fonts_dir and font_files
         else "body { font-family: sans-serif; font-size: 9.5pt; color: #1a202c; line-height: 1.35; }\n"
     )
     user_css = (

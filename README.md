@@ -1,25 +1,31 @@
-# QT06 CLO Automation Platform — Hệ thống Tự động hóa Đánh giá Chuẩn Đầu Ra Học Phần
+# HUTECH (DKC) QT06 CLO Automation Platform — Cổng ĐBCL & Tự động hóa Đánh giá Chuẩn Đầu Ra Học Phần
 
-> **HUTECH IT Got Talent · Bảng B** — Tự động hóa quy trình **QT06/ĐBCL** từ Đề cương chi tiết (DCCT), Rubric, Chuẩn đầu ra Chương trình (PLO/PI) và Bảng điểm giảng viên đến bộ biểu mẫu chuẩn hóa **BM02b, BM04, BM05a,b, BM06, TinhDiemCLO** (Excel) và **Rubric / Sổ theo dõi** (Word), kèm đối soát chênh lệch truy vết tận ô nguồn và Trợ lý AI kiểm toán (`eve-agent`).
+> **HUTECH IT Got Talent · Bảng B** — Tự động hóa toàn bộ quy trình **QT06/ĐBCL** tại Trường Đại học Công nghệ TP.HCM (**HUTECH · Mã trường `DKC`**) từ Đề cương chi tiết (DCCT), Rubric, Chuẩn đầu ra Chương trình (PLO/PI) và Bảng điểm giảng viên đến trọn bộ **8 biểu mẫu chuẩn hóa** (`5 .xlsx + 2 .docx + 1 .pdf`: `TinhDiemCLO`, `BM02b`, `BM04`, `BM05a,b`, `BM06`, `Rubric.docx`, `So_theo_doi_KTDG.docx`, `[CODE]_Rubric_HP.pdf`), kèm đối soát truy vết tận ô nguồn và **Trợ lý AI QT06 phân quyền theo vai trò**.
 
 ---
 
 ## 1. Tính năng Nổi bật & Học phần Hỗ trợ
 
-- **Universal Zero-Template Schema Auto-Discovery (Mọi môn học bất kỳ)**: Không còn phụ thuộc template lưu cứng! Giảng viên có thể nạp bất kỳ bảng điểm `.xlsx` hoặc gói `.zip` của môn mới (số CLO `2..6+`, tỷ trọng `40/60`, `30/70`, `50/50` hoặc `100% QT`, chế độ thang 10 hoặc cộng gộp `additive`) với chế độ `AUTO` hoặc **Universal Auto-Infer Wizard** để tự suy luận cấu trúc, kiểm tra bất thường công thức, chỉnh trọng số và xuất hồ sơ QT06 chuẩn.
-- **Kiểm chứng 100% Golden trên 4 bộ học phần thực tế**:
-  - **`CMP6086`** (*Nhập môn ngành Khoa học dữ liệu*, 10 SV): 8 cột điểm thang 10, phát hiện lệch làm tròn kép `ROUND(..., 1)` vs `MROUND(..., 0.5)`.
-  - **`CMP1048`** (*Mạng xã hội*, 29 SV): 7 cột điểm, xử lý `AT` (15%) ngoài 4 CLO, `PRE_TC1` (25%) tách đôi `20% CLO2 + 5% CLO4`, và trạng thái vắng `'V'`.
-  - **`COS120`** (*Cấu trúc dữ liệu & Giải thuật*, 51 SV): QT (50%) + CK cộng gộp `Bài 1..4` phân bổ theo `Khung de thi 2026.txt`, cảnh báo sheet CK copy-paste header QT và đối chiếu DCCT/PLO-PI.
-  - **`COS321`** (*Thực hành CTDL & Giải thuật*, 25 SV): 100% QT, 3 CLO động trên `BM06`, xử lý 4 SV vắng `'V'`, và **tự động phát hiện lỗi công thức Excel `Mẫu_bảng_điểm!L10` tráo trọng số `I10/J10` (`FORMULA_ANOMALY`)**.
-- **Tính toán chuẩn `Decimal` (`ROUND_HALF_UP`)**: Không phụ thuộc cache công thức của Excel; hỗ trợ đối soát 2 giá trị (App vs Excel) với lý do bắt buộc và khóa phiên bản khi chốt (`finalized`).
-- **Xuất hồ sơ sạch 100%**: Tự động gỡ bỏ `_external_links` (`M1-MasterPlan_courses`, `TTNT.xlsx`), xóa sạch 30 dòng dữ liệu mẫu dư thừa, co giãn `BM06` theo 3 hoặc 4 CLO.
-- **Nhận diện Thể chế HUTECH (`DKC`) & Danh mục 59 Ngành Đào tạo**: Tích hợp logo chính thức HUTECH (`services/shared/assets/hutech_logo.png`, Web `/hutech-logo.png`, Flutter `assets/images/hutech_logo.png`) vào Web WDS, Flutter Mobile, tài liệu Word/PDF xuất ra, cùng bảng màu HUTECH (`#0063A7` / `#F7B500` / `#E31E24`) và danh mục tra cứu **59 mã ngành Bộ GD&ĐT (7 chữ số)**, **16 tiền tố học phần**, **28 học phần tham chiếu** (`/api/v1/catalog/*`), kèm kiến trúc mở rộng thành Cổng Học vụ & ĐBCL toàn trường (`40,000+` SV).
-- **Xác thực, Tự đăng ký & Cô lập Dữ liệu 4 Tầng (`NFR01`)**: Giao diện Web/Mobile sạch chuẩn sản phẩm (loại bỏ thanh debug khỏi giao diện người dùng), hỗ trợ **Đăng ký tài khoản mới** (`POST /api/v1/auth/register`) theo Khoa/Bộ môn HUTECH, và cô lập dữ liệu nghiêm ngặt theo 4 cấp (`Giảng viên` chỉ thấy lớp của mình ↔ `Trưởng Bộ môn` ↔ `Ban Chủ nhiệm Khoa` ↔ `Phòng ĐBCL Toàn trường`).
-- **Trợ lý AI QT06 Theo Vai trò (`eve-agent` — 7 Deterministic Tools)**: Giảng viên dùng AI để kiểm toán công thức, truy vết điểm SV về ô nguồn và **tự động soạn nhận xét & giải pháp cải tiến QT06** (`draft_improvement_report`); Trưởng Bộ môn / Khoa / ĐBCL dùng AI tổng hợp tiến độ nộp hồ sơ & điểm nghẽn `CLO < 70%` trong đúng phạm vi quản lý (`summarize_scope_governance`).
+- **Universal Zero-Template Schema Auto-Discovery (Mọi môn học bất kỳ)**: Không phụ thuộc mẫu lưu cứng! Giảng viên nạp bất kỳ bảng điểm `.xlsx` hoặc gói `.zip` của môn mới (số CLO `2..6+`, tỷ trọng `40/60`, `30/70`, `50/50` hoặc `100% QT`, thang 10 hoặc cộng gộp `additive`) với chế độ `AUTO` hoặc **Universal Auto-Infer Wizard** để tự suy luận cấu trúc, kiểm tra bất thường công thức, chỉnh trọng số và xuất trọn bộ 8 tệp QT06 chuẩn.
+- **Kiểm chứng 100% Golden Cell-by-Cell trên 4 bộ học phần thực tế**:
+  - **`CMP6086`** (*Nhập môn ngành Khoa học dữ liệu*, 10 SV, lớp `26DKHA1`): **40/40 ô CLO & 10/10 điểm HP `MROUND(0.5)` khớp 100%** (tỷ lệ đạt CLO1–4: `9/10, 10/10, 9/10, 10/10`), phát hiện lệch làm tròn kép `ROUND(..., 1)` vs `MROUND(..., 0.5)`.
+  - **`CMP1048`** (*Mạng xã hội*, 29 SV, lớp `23DKHA1`): **116/116 ô CLO & 28/28 điểm HP dự thi khớp 100%**, xử lý `AT` (15%) ngoài 4 CLO, `PRE_TC1` (25%) tách đôi `20% CLO2 + 5% CLO4`, và trạng thái vắng `'V'`.
+  - **`COS120`** (*Cấu trúc dữ liệu & Giải thuật*, 51 SV, lớp `25DTHB3`): QT (50%) + CK cộng gộp `Bài 1..4` phân bổ theo `Khung de thi 2026.txt`, cảnh báo sheet CK copy-paste header QT và phủ `51/51` MSSV trên `BM05a`/`BM05b`.
+  - **`COS321`** (*Thực hành CTDL & Giải thuật*, 25 SV, lớp `25DTHD1`): 100% QT, `BM06` tự sinh động **3 CLO**, xử lý 4 SV vắng `'V'`, và **tự động phát hiện lỗi công thức Excel `Mẫu_bảng_điểm!L10` tráo trọng số `I10/J10` (`FORMULA_ANOMALY`)**.
+- **Tính toán chuẩn `Decimal` (`ROUND_HALF_UP`) & Xuất 8/8 Tệp Chuẩn Mẫu ĐBCL**:
+  - Tự động gỡ bỏ `_external_links`, xóa dòng dữ liệu mẫu thừa, co giãn `BM06` theo số CLO thực tế, giữ chuẩn trang in **A4 Ngang/Dọc**, font `Times New Roman` (Windows) / `Liberation` (Linux Docker), gắn **Logo HUTECH chính thức** vào `Rubric.docx`, `So_theo_doi_KTDG.docx` (kèm biểu đồ **Hình 1** & tiêu đề **`BM03a/QT08/ĐT`**) và `[CODE]_Rubric_HP.pdf`.
+  - Chuẩn hóa giải mã tên tệp trong gói `.zip` tiếng Việt CP437→UTF-8 + NFC (chấm dứt lỗi vỡ font mojibake).
+- **Nhận diện Thể chế HUTECH (`DKC`) & Danh mục 59 Ngành Đào tạo**:
+  - Tích hợp **Logo HUTECH chính thức** (`343×119` PNG, nhúng tĩnh Base64 trong Web bundle `frontend-web/src/assets/hutech-logo.png`, đóng gói sẵn trong Flutter `mobile-flutter/assets/images/hutech_logo.png` và Export `services/shared/assets/hutech_logo.png`).
+  - Đồng bộ **0 sai khác** toàn hệ thống: **59 mã ngành chính quy 7 chữ số Bộ GD&ĐT**, **16 tiền tố học phần**, **28 học phần tham chiếu** (`/api/v1/catalog/*`), kèm tài liệu kiến trúc mở rộng Cổng Học vụ & ĐBCL toàn trường (`40,000+` SV).
+- **Xác thực, Tự đăng ký & Cô lập Dữ liệu 4 Tầng (`NFR01`)**:
+  - Lưu tài khoản bền vững SQLite (`PBKDF2-HMAC-SHA256`), hỗ trợ **Tự đăng ký** (`POST /api/v1/auth/register`) chọn đúng **Khoa/Viện & Bộ môn**, và cô lập lịch sử nghiêm ngặt: **Giảng viên** chỉ xem lớp của mình (`owner_username`) ↔ **Trưởng Bộ môn** (`department_code`) ↔ **Ban Chủ nhiệm Khoa** (`faculty_code`) ↔ **Phòng ĐBCL Trường** (`DKC`).
+- **Trợ lý AI QT06 Theo Vai trò (`eve-agent` — 7 Deterministic Tools)**:
+  - **Giảng viên**: kiểm toán lỗi công thức ẩn, truy vết điểm SV về từng ô nguồn, giải thích sai số làm tròn, và tự động soạn mục **Phân tích kết quả & Giải pháp cải tiến** (`draft_improvement_report`) cho Sổ theo dõi QT06.
+  - **Bộ môn / Khoa / ĐBCL**: tổng hợp tiến độ nộp hồ sơ & điểm nghẽn `CLO < 70%` trong đúng phạm vi quản lý (`summarize_scope_governance`).
 - **Đa nền tảng với Độ trễ Tối ưu**:
-  - **Web WDS (`frontend-web/`)**: React 18 + `@wix/design-system`, CSS `@container`, `dvh`, `viewport-fit=cover`, đồng bộ SSE.
-  - **Flutter Mobile (`mobile-flutter/`)**: Kiến trúc MVVM + Repository, tự thích ứng 3 ngưỡng Material 3 (`Compact <600`, `Medium 600–839`, `Expanded >=840dp`) với **0 ms độ trễ mạng ở tầng layout** (`< 2 ms` layout pass), `?view=mobile` + GZip + `ETag 304` + Isolate `compute()`, và `OfflineDemoService` chạy độc lập không cần mạng.
+  - **Web WDS (`frontend-web/`)**: React 18 + TypeScript + Vite + `@wix/design-system`, `@container`, `dvh`, đồng bộ SSE, bảng responsive cuộn ngang gọn bên trong thẻ trên màn hình nhỏ (`430×844` / `390×844` với `0px` tràn ngang).
+  - **Flutter Mobile (`mobile-flutter/`)**: MVVM + Repository, tự thích ứng 3 ngưỡng Material 3 (`Compact <600`, `Medium 600–839`, `Expanded >=840dp`) với **0 ms độ trễ mạng ở tầng layout**, `?view=mobile` + GZip + `ETag 304` + Isolate `compute()`.
 
 ---
 
@@ -30,108 +36,172 @@ B/
 ├── docs/
 │   ├── BA_System_Analysis_QT06.md                      # Kiểm toán BA, Pain Points AS-IS/TO-BE, BABOK Matrix, 4-Course Matrix
 │   ├── Architecture_Microservices_Mobile_Latency.md      # Kiến trúc Microservices & giải đáp cơ chế màn hình + độ trễ Mobile/Web
-│   ├── API_CONTRACT.md                                # Đặc tả chi tiết 15 REST/SSE endpoints của API Gateway (gồm /catalog/*)
+│   ├── API_CONTRACT.md                                # Đặc tả chi tiết 20+ REST/SSE endpoints của API Gateway (gồm Auth & Catalog)
 │   ├── HUTECH_University_Portal_Architecture_Analysis.md # Kiến trúc mở rộng thành Cổng Học vụ & ĐBCL toàn trường HUTECH (DKC)
-│   └── HUTECH_Majors_and_Courses_Catalog.md            # Danh mục 59 mã ngành MOET 7 số, 16 tiền tố HP & quy tắc CLO–PLO HUTECH
+│   ├── HUTECH_Majors_and_Courses_Catalog.md            # Danh mục 59 mã ngành MOET 7 số, 16 tiền tố HP & quy tắc CLO–PLO HUTECH
+│   └── Verification_Evidence_Report.md                # Báo cáo bằng chứng kiểm thử độc lập & đối chiếu Golden từng ô
 ├── services/                                     # FastAPI Microservices + Vercel Eve Agent
-│   ├── shared/                                   # Pydantic v2 DTOs, 4 Course Presets, SQLite persistence
-│   ├── api-gateway/                              # Cổng :8000 (JWT, RBAC, GZip, ETag, SSE, embedded/distributed)
-│   ├── ingestion-service/                        # Cổng :8001 (XLSX/ZIP/PDF/DOCX + Formula Anomaly Detector)
+│   ├── shared/                                   # Pydantic v2 DTOs, Course Presets, HUTECH Catalog, SQLite persistence & Logo
+│   ├── api-gateway/                              # Cổng :8000 (JWT, PBKDF2 Auth, 4-Tier RBAC, GZip, ETag, SSE)
+│   ├── ingestion-service/                        # Cổng :8001 (XLSX/ZIP/PDF/DOCX, NFC ZIP parser, Universal Inferrer)
 │   ├── clo-engine-service/                       # Cổng :8002 (Decimal CLO/QT/CK/HP & Letter Grade engine)
-│   ├── export-service/                           # Cổng :8003 (5 XLSX + 2 DOCX + ZIP sạch external links)
-│   ├── agent-service/                            # Cổng :8004 (QT06 AI Auditor với 5 typed tools)
+│   ├── export-service/                           # Cổng :8003 (5 XLSX + 2 DOCX + 1 PDF + 8-file ZIP)
+│   ├── agent-service/                            # Cổng :8004 (Trợ lý AI QT06 với 7 deterministic tools theo vai trò)
 │   └── eve-agent/                                # Vercel Eve filesystem-first agent skills & tools
-├── frontend-web/                                 # React 18 + TypeScript + Vite + Wix Design System
+├── frontend-web/                                 # React 18 + TS + Vite + Wix Design System + Dockerfile + nginx.conf
 ├── mobile-flutter/                               # Flutter Cross-Platform (Android / iOS / Web)
 ├── Project/                                      # Django Core monolith gốc (tham chiếu + chứa excel_templates/)
-├── scripts/                                      # Script khởi động nhanh trên Windows PowerShell
-├── tests/                                        # Kiểm thử E2E trên cả 4 bộ dữ liệu thực tế
-├── docker-compose.yml                            # Triển khai distributed microservices
+├── sample_data/                                  # Điểm mount mặc định cho Docker khi không có ../data_GV
+├── tests/                                        # 17 Pytest E2E & Bảo mật + Branding + Universal Any-Course
+├── docker-compose.yml                            # Triển khai trọn gói 6 container (Web + Gateway + 4 Microservices)
+├── requirements.txt                              # Danh sách thư viện Python cho chạy cục bộ / kiểm thử
+├── .env.example                                  # Mẫu cấu hình biến môi trường
+├── .dockerignore                                 # Tối ưu Docker build context
 └── .gitignore
 ```
 
 ---
 
-## 3. Hướng dẫn Chạy nhanh (Quickstart)
+## 3. Hướng dẫn Cài đặt & Chạy Hệ thống
 
-### A. Microservices + API Gateway (`:8000`)
+### Cách 1 (Khuyên dùng): Chạy trọn bộ 1-lệnh bằng Docker Compose
 
-Chế độ mặc định `SERVICE_MODE=embedded` chạy toàn bộ 4 service + gateway trong 1 tiến trình cực nhẹ trên Windows:
+Docker Compose đã đóng gói **đầy đủ cả 6 container** (Web Portal qua Nginx + API Gateway + 4 Microservices xử lý Ingestion, CLO Engine, Export Excel/Word/PDF kèm font tiếng Việt `fonts-liberation`, AI Agent) và tự động tạo volume bền vững lưu SQLite (`qt06_data`).
 
-```powershell
-# 1. Kích hoạt môi trường ảo có sẵn (.venv)
-.\.venv\Scripts\Activate.ps1
+```bash
+# 1. Clone repo về máy mới
+git clone https://github.com/nhocacquyf1-svg/B.git
+cd B
 
-# 2. Khởi chạy API Gateway (embedded mode) qua script hoặc uvicorn
-.\scripts\start_microservices.ps1
-# Hoặc chạy trực tiếp:
-# uvicorn services.api-gateway.main:app --host 127.0.0.1 --port 8000 --reload
-```
+# 2. (Tùy chọn) Tạo file .env từ mẫu nếu muốn đổi cổng, mật khẩu hoặc trỏ DATA_GV_HOST_DIR
+cp .env.example .env    # Trên Windows PowerShell: Copy-Item .env.example .env
 
-Chế độ phân tán bằng Docker Compose (cổng `8000–8004`):
-```powershell
+# 3. Khởi dựng và chạy toàn bộ hệ thống (6 container)
 docker compose up --build
 ```
 
-Chạy bộ kiểm thử E2E cho cả 4 học phần (`CMP6086`, `CMP1048`, `COS120`, `COS321`):
-```powershell
-.\.venv\Scripts\pytest.exe tests/test_e2e_all_courses.py -v
-```
+Sau khi các healthcheck chuyển sang `healthy`:
+- **Truy cập Web Portal chính**: mở trình duyệt tại **`http://localhost:4173`** (Nginx phục vụ React/WDS và tự động proxy `/api/*`, SSE `/api/v1/events/stream`, `/health` về `api-gateway:8000`).
+- **Tài liệu Swagger OpenAPI**: **`http://localhost:8000/docs`**.
 
-### B. Web Showcase & Lecturer Workspace (`frontend-web/` — Wix Design System)
+#### Bảng 6 Container & Cổng mặc định trong `docker-compose.yml`
 
-```powershell
-cd frontend-web
-$env:npm_config_cache="D:\antigravity\.cache\npm"
-npm install
-npm run dev
-# Mở trình duyệt tại http://localhost:5173 (kết nối API Gateway http://127.0.0.1:8000)
-```
+| Service / Container | Cổng Host → Container | Vai trò | Healthcheck / Volume |
+| :--- | :--- | :--- | :--- |
+| `frontend-web` | `4173` (`${WEB_PORT}`) → `80` | Web WDS (Nginx + SPA + SSE/API proxy) | Phụ thuộc `api-gateway` healthy |
+| `api-gateway` | `8000` (`${GATEWAY_PORT}`) → `8000` | JWT Auth, 4-Tier RBAC, SSE, điều phối `distributed` | `GET /health` · `qt06_data` |
+| `ingestion-service` | `8001` → `8001` | Đọc XLSX/ZIP, giải mã UTF-8 NFC, suy luận tự động | `GET /health` · `:ro` `/data_GV` |
+| `clo-engine-service` | `8002` → `8002` | Tính CLO/QT/CK/HP bằng `Decimal` | `GET /health` |
+| `export-service` | `8003` → `8003` | Xuất 8 tệp (`5 XLSX + 2 DOCX + 1 PDF`, kèm font Linux) | `GET /health` |
+| `agent-service` | `8004` → `8004` | Trợ lý AI QT06 (7 tool theo vai trò) | `GET /health` · `qt06_data` |
 
-Kiểm tra type & build production:
-```powershell
-npx tsc --noEmit
-npm run build
-```
+#### Các lệnh quản trị Docker thường dùng
 
-### C. Ứng dụng Di động (`mobile-flutter/` — iOS / Android / Web)
-
-```powershell
-cd mobile-flutter
-$env:PUB_CACHE="D:\antigravity\.cache\pub"
-flutter pub get --suppress-analytics --no-version-check
-
-# Chạy trên Web/Emulator/Device (API Gateway: 10.0.2.2:8000 trên Android Emulator, 127.0.0.1:8000 trên Web/iOS)
-flutter run --suppress-analytics --no-version-check
-```
-
-Chạy phân tích tĩnh & unit/widget test thích ứng 5 kích thước màn hình:
-```powershell
-flutter analyze --suppress-analytics --no-version-check
-flutter test --suppress-analytics --no-version-check
-```
-
-### D. Django Core Monolith (`Project/` — Phiên bản Tham chiếu Gốc)
-
-```powershell
-cd Project
-..\.venv\Scripts\python.exe manage.py migrate
-..\.venv\Scripts\python.exe manage.py seed_courses
-..\.venv\Scripts\python.exe manage.py test outcomes
-..\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8080
+```bash
+docker compose ps                 # Xem trạng thái 6 container và healthcheck
+docker compose logs -f api-gateway export-service   # Xem log thời gian thực
+docker compose down               # Dừng hệ thống (giữ lại dữ liệu SQLite trong qt06_data)
+docker compose down -v            # Dừng và xóa sạch volume SQLite để reset dữ liệu về mặc định
 ```
 
 ---
 
-## 4. Tài khoản Mẫu theo 4 Cấp Quản lý & Tự đăng ký (`NFR01`)
+### Cách 2: Cài đặt & Chạy thủ công trên máy cá nhân (Không dùng Docker)
 
-Ngoài tính năng **Đăng ký tài khoản trực tiếp** trên Web/Mobile (`POST /api/v1/auth/register`, lưu bền vững vào SQLite), hệ thống chuẩn bị sẵn **7 tài khoản mẫu** đại diện cho 4 cấp quản trị HUTECH:
+#### A. Backend Python + API Gateway (`:8000` — Chế độ `embedded`)
+
+Yêu cầu: **Python 3.11 hoặc 3.12**. Chế độ mặc định `SERVICE_MODE=embedded` chạy toàn bộ 4 service + gateway trong 1 tiến trình duy nhất rất nhẹ.
+
+**Windows (PowerShell):**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# (Tùy chọn) Nếu có thư mục data_GV bên ngoài để dùng nút Demo 4 môn thật:
+# $env:DATA_GV_DIR="D:\duong_dan_toi\data_GV"
+
+cd services\api-gateway
+..\..\.venv\Scripts\uvicorn.exe main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+**macOS / Linux:**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# (Tùy chọn) export DATA_GV_DIR="/path/to/data_GV"
+cd services/api-gateway
+uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+#### B. Web Showcase & Lecturer Workspace (`frontend-web/` — `:5173` hoặc `:4173`)
+
+Yêu cầu: **Node.js 18+ / 20+**. Vite đã cấu hình sẵn proxy `/api` và `/health` → `http://127.0.0.1:8000` cho cả `dev` lẫn `preview`.
+
+```bash
+cd frontend-web
+npm install
+
+# Chạy chế độ dev (http://localhost:5173)
+npm run dev
+
+# Hoặc build production & xem bản tối ưu (http://localhost:4173)
+npx tsc --noEmit
+npm run build
+npm run preview -- --host 127.0.0.1 --port 4173
+```
+
+#### C. Ứng dụng Di động Flutter (`mobile-flutter/` — Android / iOS / Web)
+
+```bash
+cd mobile-flutter
+flutter pub get
+
+# Chạy trên Web / Emulator / Thiết bị thật
+# Gateway mặc định: 10.0.2.2:8000 (Android Emulator) hoặc 127.0.0.1:8000 (Web/iOS)
+flutter run
+```
+
+#### D. Django Core Monolith (`Project/` — Phiên bản Tham chiếu Gốc)
+
+```bash
+cd Project
+python manage.py migrate
+python manage.py seed_courses
+python manage.py runserver 127.0.0.1:8080
+```
+
+---
+
+## 4. Biến Môi trường & Dữ liệu Mẫu (`data_GV`)
+
+Sao chép `.env.example` thành `.env` để tùy biến:
+
+| Biến môi trường | Mặc định | Ý nghĩa |
+| :--- | :--- | :--- |
+| `WEB_PORT` / `GATEWAY_PORT` | `4173` / `8000` | Cổng mở ra máy host cho Web Portal và API Gateway |
+| `SERVICE_MODE` | `distributed` (Docker) / `embedded` (Local) | `distributed` gọi HTTP tới 4 container `8001–8004`; `embedded` chạy trong 1 tiến trình |
+| `QT06_JWT_SECRET` | khóa dev mặc định | Chuỗi ký JWT (`>= 32` ký tự, **bắt buộc đổi** khi triển khai production) |
+| `QT06_DEMO_PASS` / `QT06_ADMIN_PASS` | `demo1234` / `admin1234` | Mật khẩu khởi tạo cho các tài khoản mẫu HUTECH |
+| `QT06_DB_PATH` | `/app/services/data/qt06_platform.db` | Đường dẫn file SQLite lưu user, khóa học tùy biến & đợt nhập điểm |
+| `DATA_GV_HOST_DIR` / `DATA_GV_DIR` | `./sample_data` → `/data_GV` | Thư mục chứa 4 bộ hồ sơ giảng viên thật (`Input_CMP6086.zip`, `Input_COS120...zip`, ...) |
+| `QT06_TEMPLATES_DIR` | `/app/Project/excel_templates` | Thư mục chứa 4 biểu mẫu Excel gốc (`BM02b`, `BM04`, `BM05a,b`, `BM06`) |
+
+> **Lưu ý về dữ liệu điểm sinh viên (`data_GV`)**: Thư mục `data_GV/` không được đẩy lên GitHub để bảo vệ dữ liệu cá nhân. Khi mới clone repo, chức năng **Upload trực tiếp file `.xlsx` / `.zip` bất kỳ** (kể cả chế độ *Zero-Template Auto-Detect*) hoạt động bình thường **100%**. Nếu bạn sở hữu bộ `data_GV` để chạy nút *Demo 4 môn* hoặc test Golden, hãy đặt `DATA_GV_HOST_DIR=/duong/dan/toi/data_GV` trong `.env` (hoặc `export DATA_GV_DIR=...`).
+
+---
+
+## 5. Tài khoản Mẫu theo 4 Cấp Quản lý & Tự đăng ký (`NFR01`)
+
+Ngoài tính năng **Tự đăng ký tài khoản** trực tiếp trên Web/Mobile (`POST /api/v1/auth/register`), hệ thống chuẩn bị sẵn **7 tài khoản mẫu** đại diện cho 4 cấp quản trị HUTECH:
 
 | Tài khoản | Mật khẩu | Vai trò (`role`) | Khoa / Bộ môn | Phạm vi dữ liệu & Học phần |
 | :--- | :--- | :--- | :--- | :--- |
-| `gv_cmp6086` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHDL` | Chỉ xem lớp của mình · `CMP6086` |
-| `gv_cmp1048` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHDL` | Chỉ xem lớp của mình · `CMP1048` |
-| `gv_cos120` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHMT` | Chỉ xem lớp của mình · `COS120`, `COS321` |
+| `gv_cmp6086` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHDL` | Chỉ xem lớp do mình tải lên · `CMP6086` |
+| `gv_cmp1048` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHDL` | Chỉ xem lớp do mình tải lên · `CMP1048` |
+| `gv_cos120` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHMT` | Chỉ xem lớp do mình tải lên · `COS120`, `COS321` |
 | `tbm_khdl` | `demo1234` | **Trưởng Bộ môn** (`dept_head`) | `CNTT` / `BM_KHDL` | Toàn bộ lớp thuộc `BM_KHDL` (`CMP6086`, `CMP1048`) |
 | `tbm_khmt` | `demo1234` | **Trưởng Bộ môn** (`dept_head`) | `CNTT` / `BM_KHMT` | Toàn bộ lớp thuộc `BM_KHMT` (`COS120`, `COS321`) |
 | `khoa_cntt` | `demo1234` | **Ban Chủ nhiệm Khoa** (`faculty_admin`) | `CNTT` / `ALL` | Toàn bộ lớp & bộ môn thuộc Khoa CNTT |
@@ -139,10 +209,42 @@ Ngoài tính năng **Đăng ký tài khoản trực tiếp** trên Web/Mobile (`
 
 ---
 
-## 5. Tài liệu Kỹ thuật Chi tiết
+## 6. Chạy Toàn bộ Bộ Kiểm thử (Verification Suites)
+
+```bash
+# 1. Microservices Pytest (17 test: 4-course Golden, Auth/RBAC, AI roles, Catalog, Logo PDF/DOCX, Universal Zero-Template)
+# Nếu chạy bộ Golden 4 môn, đặt thêm DATA_GV_DIR=/duong/dan/data_GV
+pytest -v tests/
+
+# 2. Django Core Tests (7 test)
+python Project/manage.py test outcomes -v 2
+
+# 3. Web WDS Type-check & Production Build
+cd frontend-web && npx tsc --noEmit && npm run build
+
+# 4. Flutter Static Analyze & 15 Widget/Logic Tests (5 kích thước màn hình)
+cd mobile-flutter && flutter analyze && flutter test
+```
+
+---
+
+## 7. Khắc phục Sự cố Thường gặp (Troubleshooting)
+
+- **Bấm nút Demo báo `404 Không tìm thấy tệp demo`**: Do biến `DATA_GV_DIR` (hoặc `DATA_GV_HOST_DIR`) chưa trỏ tới bộ dữ liệu `data_GV`. Hãy dùng nút **Tải lên file `.xlsx` / `.zip`** của bạn hoặc cấu hình đường dẫn `data_GV` trong `.env`.
+- **Trùng cổng `4173` hoặc `8000`**: Đổi `WEB_PORT=8088` hoặc `GATEWAY_PORT=18000` trong file `.env` rồi chạy lại `docker compose up --build`.
+- **Chạy `flutter test` trên máy Windows công ty có HTTP Proxy gặp lỗi `403 Forbidden` khi mở WebSocket local**: Xóa proxy cho loopback trước khi chạy test:
+  ```powershell
+  $env:NO_PROXY="localhost,127.0.0.1,::1"; $env:HTTP_PROXY=""; $env:HTTPS_PROXY=""; flutter test
+  ```
+- **Xuất PDF trên Linux/Docker**: `services/export-service/Dockerfile` và `services/api-gateway/Dockerfile` đã cài sẵn `fonts-liberation` và `pdf_exporter.py` tự động ánh xạ sang `LiberationSerif` / `LiberationSans` để giữ đầy đủ dấu tiếng Việt trên Linux.
+
+---
+
+## 8. Tài liệu Kỹ thuật Chi tiết
 
 - [Phân tích Nghiệp vụ & Hệ thống QT06 (BA & 4-Course Matrix)](docs/BA_System_Analysis_QT06.md)
 - [Kiến trúc Microservices, Nhận diện Màn hình & Phân tích Độ trễ (Web + Mobile)](docs/Architecture_Microservices_Mobile_Latency.md)
 - [Đặc tả Hợp đồng API Gateway (API Contract v1)](docs/API_CONTRACT.md)
 - [Phân tích Kiến trúc Cổng Học vụ & ĐBCL Toàn trường HUTECH (`DKC`)](docs/HUTECH_University_Portal_Architecture_Analysis.md)
 - [Danh mục 59 Ngành Đào tạo (`DKC`) & Hệ thống Học phần HUTECH](docs/HUTECH_Majors_and_Courses_Catalog.md)
+- [Báo cáo Bằng chứng Kiểm thử Độc lập & Đối chiếu Golden](docs/Verification_Evidence_Report.md)

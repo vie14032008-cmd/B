@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+*.pyo
+.env
+services/data/*.db
+services/data/*.db-*
+outputs_verified
+Project/db.sqlite3
+frontend-web/node_modules
+frontend-web/dist
+mobile-flutter
+services/eve-agent/node_modules
