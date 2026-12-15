@@ -6,11 +6,16 @@ body,
   margin: 0;
   padding: 0;
   min-height: 100dvh;
+  max-width: 100%;
+  overflow-x: clip;
   background-color: #f4f6f9;
 }
 
 .qt06-app-shell {
+  width: 100%;
+  max-width: 100vw;
   min-height: 100dvh;
+  overflow-x: hidden;
   padding-top: env(safe-area-inset-top);
   padding-right: env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
@@ -24,10 +29,29 @@ body,
   container-type: inline-size;
   container-name: qt06-panel;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.qt06-grid-auto,
+.qt06-grid-2col,
+.qt06-grid-5step {
+  display: grid;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.qt06-grid-auto > *,
+.qt06-grid-2col > *,
+.qt06-grid-5step > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .qt06-grid-auto {
-  display: grid;
   gap: 16px;
   grid-template-columns: repeat(1, minmax(0, 1fr));
 }
@@ -45,7 +69,6 @@ body,
 }
 
 .qt06-grid-2col {
-  display: grid;
   gap: 16px;
   grid-template-columns: repeat(1, minmax(0, 1fr));
 }
@@ -57,7 +80,6 @@ body,
 }
 
 .qt06-grid-5step {
-  display: grid;
   gap: 12px;
   grid-template-columns: repeat(1, minmax(0, 1fr));
 }
@@ -74,8 +96,17 @@ body,
   }
 }
 
+@media (max-width: 767px) {
+  .qt06-grid-auto,
+  .qt06-grid-2col,
+  .qt06-grid-5step {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
 .qt06-table-scroll {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -85,8 +116,104 @@ body,
   overflow-y: auto;
 }
 
+.qt06-hutech-brand-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 20px;
+  background-color: #ffffff;
+  border-top: 3px solid #f7b500;
+  border-bottom: 1px solid #d9e2ec;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.qt06-hutech-brand-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.qt06-hutech-brand-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.qt06-hutech-logo {
+  height: 38px;
+  width: auto;
+  max-width: 180px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.qt06-hutech-logo-hero {
+  height: 48px;
+  width: auto;
+  max-width: 210px;
+  object-fit: contain;
+  display: block;
+  background-color: rgba(255, 255, 255, 0.96);
+  padding: 4px 10px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
 .qt06-hero-surface {
-  background: linear-gradient(135deg, #102a43 0%, #1d4ed8 60%, #0f766e 100%);
+  background: linear-gradient(135deg, #004b84 0%, #0063a7 55%, #0b7bc1 100%);
+  border-top: 4px solid #f7b500;
+  box-shadow: inset 0 2px 0 0 rgba(227, 30, 36, 0.85);
   border-radius: 12px;
   color: #ffffff;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.qt06-wrap-text {
+  min-width: 0;
+  max-width: 100%;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.qt06-agent-input-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.qt06-agent-input-grow {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .qt06-hutech-brand-bar {
+    padding: 8px 12px;
+  }
+  .qt06-hutech-logo {
+    height: 30px;
+  }
+  .qt06-hero-surface {
+    padding: 16px !important;
+  }
 }

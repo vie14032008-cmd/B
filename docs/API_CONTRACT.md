@@ -17,16 +17,23 @@
   - `X-Process-Time-Ms: <float>` — Thời gian xử lý thực tế ở server (ms), hiển thị trên Web & Mobile Telemetry HUD.
   - `ETag: "<hash>"` — Sinh trên `GET /api/v1/batches/{id}` phục vụ cơ chế cache Stale-While-Revalidate.
 
-### 1.2. Phân quyền Giảng viên (`NFR01`) & Tài khoản Demo
+### 1.2. Phân quyền Đa cấp (`NFR01` — 4-Tier Institutional Isolation) & 7 Tài khoản Seeded
 
-| Username | Password | Vai trò (`role`) | Học phần được phép (`allowed_courses`) |
-| :--- | :--- | :--- | :--- |
-| `gv_cmp6086` | `demo1234` | `lecturer` | `["CMP6086"]` |
-| `gv_cmp1048` | `demo1234` | `lecturer` | `["CMP1048"]` |
-| `gv_cos120` | `demo1234` | `lecturer` | `["COS120", "COS321"]` |
-| `admin` | `admin1234` | `admin` | `["CMP6086", "CMP1048", "COS120", "COS321"]` |
+| Username | Password | Vai trò (`role`) | Khoa (`faculty_code`) | Bộ môn (`department_code`) | Học phần được phép (`allowed_courses`) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `gv_cmp6086` | `demo1234` | `lecturer` | `CNTT` | `BM_KHDL` | `["CMP6086"]` |
+| `gv_cmp1048` | `demo1234` | `lecturer` | `CNTT` | `BM_KHDL` | `["CMP1048"]` |
+| `gv_cos120` | `demo1234` | `lecturer` | `CNTT` | `BM_KHMT` | `["COS120", "COS120_CHECKLIST", "COS321"]` |
+| `tbm_khdl` | `demo1234` | `dept_head` | `CNTT` | `BM_KHDL` | `["CMP6086", "CMP1048"]` |
+| `tbm_khmt` | `demo1234` | `dept_head` | `CNTT` | `BM_KHMT` | `["COS120", "COS120_CHECKLIST", "COS321"]` |
+| `khoa_cntt` | `demo1234` | `faculty_admin` | `CNTT` | `ALL` | `["CMP6086", "CMP1048", "COS120", "COS120_CHECKLIST", "COS321"]` |
+| `admin` | `admin1234` | `admin` | `HUTECH` | `ALL` | `["CMP6086", "CMP1048", "COS120", "COS120_CHECKLIST", "COS321"]` |
 
-> **Quy tắc RBAC**: Nếu tài khoản `lecturer` gọi `/api/v1/batches/upload`, `/api/v1/batches/demo/{course_code}`, `/api/v1/batches/{id}*` hoặc `/export/*` thuộc học phần không nằm trong `allowed_courses` (hoặc batch do người khác sở hữu khi không phải `admin`), Gateway trả **`403 Forbidden`**.
+> **Quy tắc Cô lập Dữ liệu (`assert_batch_access`)**:
+> - `lecturer`: Chỉ đọc/đối soát/chốt/xuất được các batch có `owner_username == user.username` (GV A tuyệt đối không xem được lịch sử của GV B) và chỉ nạp các môn trong `allowed_courses` (hoặc học phần mới tải lên theo chế độ Zero-Template).
+> - `dept_head`: Xem & kiểm toán tất cả các batch có `department_code == user.department_code`.
+> - `faculty_admin`: Xem & tổng hợp tất cả các batch có `faculty_code == user.faculty_code`.
+> - `admin` / `qa_admin`: Xem & kiểm định toàn bộ batch toàn trường (`DKC`). Vi phạm trả **`403 Forbidden`**.
 
 ### 1.3. Mã lỗi HTTP chuẩn
 
@@ -78,13 +85,44 @@ Kiểm tra trạng thái Gateway, chế độ vận hành (`embedded` / `distrib
   "token_type": "bearer",
   "user": {
     "username": "gv_cmp6086",
-    "full_name": "Bùi Danh Hường",
+    "full_name": "GV. Bùi Danh Hường (CMP6086)",
+    "email": "gv_cmp6086@hutech.edu.vn",
     "role": "lecturer",
+    "faculty_code": "CNTT",
+    "faculty_name": "Khoa Công nghệ Thông tin",
+    "department_code": "BM_KHDL",
+    "department_name": "Bộ môn Khoa học dữ liệu & AI",
     "allowed_courses": ["CMP6086"]
   }
 }
 ```
 - **Errors**: `401 Unauthorized` khi sai `username` hoặc `password`.
+
+#### 2.2.1. `POST /api/v1/auth/register`
+Tự đăng ký tài khoản Giảng viên / Trưởng Bộ môn / Ban Chủ nhiệm Khoa (lưu bền vững vào SQLite `users` với mật khẩu băm PBKDF2-HMAC-SHA256 kèm salt) và trả về ngay `LoginResponse` kèm JWT token.
+
+- **Auth**: Không yêu cầu.
+- **Request Body (`RegisterRequest`)**:
+```json
+{
+  "username": "gv_nguyenvana",
+  "password": "Secret123",
+  "full_name": "ThS. Nguyễn Văn A",
+  "email": "nguyenvana@hutech.edu.vn",
+  "role": "lecturer",
+  "faculty_code": "CNTT",
+  "department_code": "BM_KHDL"
+}
+```
+- **Validation**: `username` >= 3 ký tự (`[a-zA-Z0-9_]`), `password` >= 6 ký tự, `role` thuộc `["lecturer", "dept_head", "faculty_admin"]`.
+- **Response `200 OK`**: `LoginResponse` (tương tự `/api/v1/auth/login`).
+- **Errors**: `409 Conflict` / `400 Bad Request` nếu `username` đã tồn tại.
+
+#### 2.2.2. `GET /api/v1/auth/org-units`
+Trả về cây cơ cấu Khoa/Viện và Bộ môn (`HUTECH_ORG_UNITS`) phục vụ form Đăng ký tài khoản trên Web & Mobile.
+
+- **Auth**: Không yêu cầu.
+- **Response `200 OK`**: Danh sách các Khoa (`CNTT`, `KTQT`, `KTXD`, `LUAT`) và Bộ môn trực thuộc (`BM_KHDL`, `BM_KHMT`, `BM_CNPM`, `BM_ATTT`, `BM_QTKD`, `BM_TCNH`, `BM_OTO`, `BM_DDT`, `BM_LUAT`).
 
 ---
 
@@ -142,7 +180,11 @@ Kiểm tra trạng thái Gateway, chế độ vận hành (`embedded` / `distrib
 ---
 
 ### 2.4. `GET /api/v1/batches`
-Liệt kê danh sách các lần nạp & tính điểm (`ImportBatch`) thuộc quyền truy cập của người dùng hiện tại.
+Liệt kê danh sách các lần nạp & tính điểm (`ImportBatch`) theo **phạm vi cô lập 4 tầng** của người dùng hiện tại:
+- `lecturer`: Chỉ trả các batch có `owner_username == user.username`.
+- `dept_head`: Trả các batch có `department_code == user.department_code`.
+- `faculty_admin`: Trả các batch có `faculty_code == user.faculty_code`.
+- `admin` / `qa_admin`: Trả toàn bộ batch.
 
 - **Auth**: Bắt buộc (`Bearer`).
 - **Response `200 OK`**: Mảng `list[BatchListItemDTO]`:
@@ -355,7 +397,16 @@ Xuất trực tiếp từng biểu mẫu QT06 (Excel / Word) hoặc gói `.zip` 
 ---
 
 ### 2.11. `POST /api/v1/agent/ask`
-Gửi câu hỏi kiểm toán tới Trợ lý AI QT06 (`agent-service` + `eve-agent`), kích hoạt các công cụ xác định để truy vết điểm CLO, giải thích sai số làm tròn, kiểm tra lỗi công thức hoặc kiểm tra điều kiện nộp Khoa.
+Gửi câu hỏi kiểm toán tới Trợ lý AI QT06 (`agent-service` + `eve-agent`). API Gateway kiểm tra `assert_batch_access` nếu có `batch_id` và tự động chèn ngữ cảnh phân quyền (`user_role`, `username`, `department_code`, `faculty_code`) vào `AgentAskRequest`.
+
+- **Bộ 7 công cụ xác định (Deterministic Tools)**:
+  1. `inspect_course_rules`: Tra cấu hình, trọng số, CLO/PLO của học phần.
+  2. `audit_formula_anomalies`: Quét lỗi công thức Excel (`COS321!L10`), header copy-paste (`COS120`), ô `#REF!`.
+  3. `trace_student_clo`: Truy vết 1 sinh viên theo `student_id` về từng tọa độ ô nguồn.
+  4. `explain_discrepancy`: Giải thích nguyên nhân lệch App vs Excel (`ROUND 0.1` vs `MROUND 0.5`).
+  5. `verify_qt06_readiness`: Kiểm tra điều kiện chốt hồ sơ (`errors`, `open_discrepancies`).
+  6. `draft_improvement_report` *(Mới — Giảng viên)*: Tự động soạn đoạn văn học thuật *"Phân tích kết quả & Giải pháp cải tiến QT06"* từ tỷ lệ đạt CLO, số vắng `'V'`, tiêu chí yếu và bất thường công thức để dán vào Sổ theo dõi / `BM06`.
+  7. `summarize_scope_governance` *(Mới — TBM / Khoa / ĐBCL)*: Tổng hợp tiến độ nộp hồ sơ, các lớp có `CLO < 70%` và bất thường công thức **chỉ trong phạm vi cô lập** của người gọi (`lecturer` / `dept_head` / `faculty_admin` / `admin`).
 
 - **Auth**: Bắt buộc (`Bearer`).
 - **Request Body (`AgentAskRequest`)**:
@@ -363,9 +414,14 @@ Gửi câu hỏi kiểm toán tới Trợ lý AI QT06 (`agent-service` + `eve-ag
 {
   "batch_id": 4,
   "course_code": "COS321",
-  "question": "Kiểm tra công thức bất thường và giải thích các dòng vắng V trong lớp này."
+  "question": "Kiểm tra công thức bất thường và soạn giải pháp cải tiến QT06 cho lớp này.",
+  "user_role": "lecturer",
+  "username": "gv_cos120",
+  "department_code": "BM_KHMT",
+  "faculty_code": "CNTT"
 }
 ```
+*(Ghi chú: 4 trường `user_role`, `username`, `department_code`, `faculty_code` là tùy chọn trên client vì Gateway tự ghi đè từ JWT đã xác thực).*
 - **Response `200 OK` (`AgentAskResponse`)**:
 ```json
 {
@@ -407,4 +463,85 @@ data: {"type": "reconciled", "batch_id": 1, "course_code": "CMP6086", "student_i
 
 event: heartbeat
 data: {"ts": "2026-12-13T09:15:15Z"}
+```
+
+---
+
+### 2.14. Danh mục Ngành & Học phần HUTECH (`GET /api/v1/catalog/*`)
+
+Bộ 3 endpoint đọc công khai (không yêu cầu Bearer token) cung cấp dữ liệu chuẩn hóa của **Trường Đại học Công nghệ TP.HCM (`DKC`)** gồm thông tin nhận diện thương hiệu, 3 cơ sở đào tạo, **59 ngành MOET 7 chữ số**, **16 tiền tố học phần**, và **28 học phần tham chiếu**.
+
+#### 2.14.1. `GET /api/v1/catalog/summary`
+Trả về siêu dữ liệu thương hiệu HUTECH (`DKC`), danh sách cơ sở, thống kê 5 khối ngành và 16 tiền tố học phần.
+
+- **Auth**: Không yêu cầu.
+- **Response `200 OK`**:
+```json
+{
+  "school_code": "DKC",
+  "short_name": "HUTECH",
+  "name_vi": "Trường Đại học Công nghệ TP.HCM (HUTECH)",
+  "name_en": "Ho Chi Minh City University of Technology",
+  "website": "https://www.hutech.edu.vn",
+  "colors": {
+    "primary_blue": "#0063A7",
+    "accent_gold": "#F7B500",
+    "accent_red": "#E31E24"
+  },
+  "campuses": [
+    {"code": "DBP", "name": "Trụ sở Điện Biên Phủ (Saigon Campus)", "address": "475A Điện Biên Phủ, P.25, Q. Bình Thạnh, TP.HCM"}
+  ],
+  "total_majors": 59,
+  "total_clusters": 5,
+  "total_faculties": 16,
+  "total_prefixes": 16,
+  "total_subjects": 28,
+  "qt06_supported_subjects": 4,
+  "clusters": [{"name": "CNTT & Trí tuệ nhân tạo", "count": 7}],
+  "prefixes": [{"prefix": "CMP", "name": "Computing / CNTT ứng dụng", "faculty": "Khoa Công nghệ Thông tin"}]
+}
+```
+
+#### 2.14.2. `GET /api/v1/catalog/majors`
+Tìm kiếm và lọc danh sách 59 ngành đào tạo chính quy theo mã Bộ GD&ĐT (7 chữ số).
+
+- **Auth**: Không yêu cầu.
+- **Query Parameters**:
+  - `q` (tùy chọn): Từ khóa tìm theo `code`, `name`, `faculty`, hoặc `cluster` (ví dụ `7480201` hoặc `Khoa học dữ liệu`).
+  - `cluster` (tùy chọn): Lọc theo khối ngành (ví dụ `CNTT`).
+  - `faculty` (tùy chọn): Lọc theo Khoa/Viện.
+- **Response `200 OK`**:
+```json
+[
+  {
+    "code": "7480201",
+    "name": "Công nghệ thông tin",
+    "cluster": "CNTT & Trí tuệ nhân tạo",
+    "faculty": "Khoa Công nghệ Thông tin",
+    "degree": "Đại học"
+  }
+]
+```
+
+#### 2.14.3. `GET /api/v1/catalog/subjects`
+Tra cứu danh mục học phần tham chiếu và trạng thái hỗ trợ preset QT06.
+
+- **Auth**: Không yêu cầu.
+- **Query Parameters**:
+  - `q` (tùy chọn): Tìm theo `code`, `name`, hoặc `prefix`.
+  - `prefix` (tùy chọn): Khớp chính xác tiền tố mã học phần (`CMP`, `COS`, `INT`, `MAT`, `BUS`, `FIN`, `LAW`, `MED`...).
+  - `major_code` (tùy chọn): Lọc học phần thuộc mã ngành 7 chữ số (ví dụ `7460108`).
+- **Response `200 OK`**:
+```json
+[
+  {
+    "code": "CMP6086",
+    "name": "Nhập môn ngành Khoa học dữ liệu",
+    "credits": 3,
+    "prefix": "CMP",
+    "major_codes": ["7460108", "7480201"],
+    "qt06_supported": true,
+    "preset_code": "CMP6086"
+  }
+]
 ```

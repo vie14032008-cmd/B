@@ -20,16 +20,20 @@ class AgentView extends StatefulWidget {
 
 class _AgentViewState extends State<AgentView> {
   final TextEditingController _inputController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  int _lastMsgCount = 0;
 
   static const List<String> _quickPrompts = [
+    'Soạn nhận xét & giải pháp cải tiến QT06',
+    'Tổng hợp tiến độ & CLO < 70%',
     'Kiểm tra lỗi công thức L10',
-    'Giải thích chênh lệch làm tròn',
     'Kiểm tra mức đạt CLO >=70%',
   ];
 
   @override
   void dispose() {
     _inputController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -49,11 +53,21 @@ class _AgentViewState extends State<AgentView> {
       listenable: widget.viewModel,
       builder: (context, _) {
         final vm = widget.viewModel;
+        if (vm.messages.length != _lastMsgCount) {
+          _lastMsgCount = vm.messages.length;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_scrollController.hasClients) {
+              _scrollController.jumpTo(
+                _scrollController.position.maxScrollExtent,
+              );
+            }
+          });
+        }
         return Column(
           children: [
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
               decoration: BoxDecoration(
                 color: Colors.white,
                 border: Border(bottom: BorderSide(color: cs.outlineVariant)),
@@ -61,13 +75,47 @@ class _AgentViewState extends State<AgentView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          vm.currentUser?.role.displayLabel ?? 'Giảng viên',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: cs.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Ngữ cảnh: ${widget.activeBatch?.courseCode ?? "Chưa chọn lớp"}',
+                          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
-                    'Ngữ cảnh Audit: ${widget.activeBatch?.courseCode ?? "COS321"} (${widget.activeBatch?.classCode ?? "25DTHD1"})',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
+                    vm.currentUser?.aiRoleSummary ??
+                        'Kiểm toán công thức Excel, giải thích chênh lệch làm tròn và soạn nhận xét cải tiến QT06.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
                         ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -85,6 +133,7 @@ class _AgentViewState extends State<AgentView> {
             ),
             Expanded(
               child: ListView.builder(
+                controller: _scrollController,
                 padding: const EdgeInsets.all(14),
                 itemCount: vm.messages.length,
                 itemBuilder: (context, idx) {
@@ -115,30 +164,62 @@ class _AgentViewState extends State<AgentView> {
                                   : cs.onSurface,
                             ),
                           ),
-                          if (msg.toolTraces.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: msg.toolTraces
-                                  .map(
-                                    (t) => Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: cs.surfaceContainerHighest,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        t,
-                                        style: const TextStyle(
-                                          fontSize: 10.5,
-                                          fontFamily: 'monospace',
-                                        ),
-                                      ),
+                          if (!msg.isUser && msg.toolTraces.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Theme(
+                              data: Theme.of(context).copyWith(
+                                dividerColor: Colors.transparent,
+                              ),
+                              child: ExpansionTile(
+                                key: Key('agent_trace_tile_${msg.id}'),
+                                tilePadding: EdgeInsets.zero,
+                                childrenPadding:
+                                    const EdgeInsets.only(bottom: 4),
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                initiallyExpanded: false,
+                                title: Text(
+                                  'Nhật ký kiểm toán (${msg.toolTraces.length} bước)',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: cs.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: msg.toolTraces
+                                          .map(
+                                            (t) => Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    cs.surfaceContainerHighest,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                t,
+                                                style: const TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontFamily: 'monospace',
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
                                     ),
-                                  )
-                                  .toList(),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ],

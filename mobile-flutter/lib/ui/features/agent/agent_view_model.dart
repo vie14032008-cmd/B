@@ -12,15 +12,28 @@ class AgentViewModel extends ChangeNotifier {
         id: 'welcome',
         isUser: false,
         text:
-            'Xin chào! Tôi là Trợ lý Kiểm toán QT06. Hãy chọn câu hỏi nhanh hoặc nhập thắc mắc về lỗi công thức Excel (vd: L10 COS321), chênh lệch làm tròn ROUND/MROUND, hoặc mức đạt CLO >=70%.',
+            'Xin chào! Tôi là Trợ lý Kiểm toán QT06 HUTECH. Hãy chọn tác vụ nhanh theo vai trò của bạn hoặc nhập câu hỏi về công thức Excel, đối soát làm tròn, soạn nhận xét cải tiến Sổ theo dõi / BM06, hoặc tổng hợp tiến độ CĐR.',
         timestamp: DateTime.now(),
         toolTraces: const ['qt06_auditor_ready'],
         isFromOffline: true,
       ),
     ];
+    _repository.addListener(_onRepoChanged);
   }
 
   final BatchRepository _repository;
+
+  AuthUser? get currentUser => _repository.currentUser;
+
+  void _onRepoChanged() {
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _repository.removeListener(_onRepoChanged);
+    super.dispose();
+  }
 
   List<AgentMessage> _messages = const [];
   List<AgentMessage> get messages => _messages;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import io
 from pathlib import Path
@@ -217,8 +218,15 @@ def export_rubric_pdf(batch: dict[str, Any]) -> bytes:
         """
     )
 
+    logo_path = Path(__file__).resolve().parents[1] / "shared" / "assets" / "hutech_logo.png"
+    logo_html = ""
+    if logo_path.exists():
+        b64_logo = base64.b64encode(logo_path.read_bytes()).decode("ascii")
+        logo_html = f'<img src="data:image/png;base64,{b64_logo}" style="height:38pt;display:block;margin:0 auto 6pt auto;"/>'
+
     doc_html = f"""
     <html><body>
+      {logo_html}
       <h1>RUBRIC ĐÁNH GIÁ HỌC PHẦN</h1>
       <p class="sub">{html.escape(preset.name)} ({html.escape(preset.code)})</p>
       <h2>1. Chuẩn đầu ra học phần (CLO)</h2>

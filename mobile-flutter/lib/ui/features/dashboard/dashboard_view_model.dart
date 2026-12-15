@@ -7,18 +7,22 @@ import '../../../domain/models/models.dart';
 class DashboardViewModel extends ChangeNotifier {
   DashboardViewModel({required BatchRepository repository})
       : _repository = repository {
-    _courses = _repository.courses;
     _batches = _repository.cachedBatches;
+    if (courses.isNotEmpty) {
+      _selectedCourseCode = courses.first.courseCode;
+    }
     _repository.addListener(_onRepositoryChanged);
   }
 
   final BatchRepository _repository;
 
-  List<CourseConfig> _courses = const [];
-  List<CourseConfig> get courses => _courses;
+  List<CourseConfig> get courses => _repository.visibleCourses;
 
   List<BatchDetail> _batches = const [];
   List<BatchDetail> get batches => _batches;
+
+  AuthUser? get currentUser => _repository.currentUser;
+  BatchRepository get repository => _repository;
 
   String _selectedCourseCode = 'CMP6086';
   String get selectedCourseCode => _selectedCourseCode;
@@ -31,15 +35,18 @@ class DashboardViewModel extends ChangeNotifier {
   String? get notice => _repository.lastGatewayNotice;
 
   CourseConfig? get selectedCourseConfig {
-    for (final c in _courses) {
+    for (final c in courses) {
       if (c.courseCode == _selectedCourseCode) return c;
     }
-    return _courses.isNotEmpty ? _courses.first : null;
+    return courses.isNotEmpty ? courses.first : null;
   }
 
   void _onRepositoryChanged() {
-    _courses = _repository.courses;
     _batches = _repository.cachedBatches;
+    if (courses.isNotEmpty &&
+        !courses.any((c) => c.courseCode == _selectedCourseCode)) {
+      _selectedCourseCode = courses.first.courseCode;
+    }
     notifyListeners();
   }
 
@@ -47,7 +54,7 @@ class DashboardViewModel extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      _courses = await _repository.getCourses();
+      await _repository.getCourses();
       _batches = _repository.cachedBatches;
     } finally {
       _isLoading = false;
@@ -65,7 +72,7 @@ class DashboardViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       await _repository.setGatewayMode(live: live, customUrl: customUrl);
-      _courses = await _repository.getCourses();
+      await _repository.getCourses();
       _batches = _repository.cachedBatches;
     } finally {
       _isLoading = false;

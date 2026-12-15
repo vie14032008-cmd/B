@@ -21,13 +21,34 @@ class BatchRepository extends ChangeNotifier {
   BatchRepository({
     required ApiGatewayService apiGateway,
     OfflineDemoService? offlineDemo,
+    AuthUser? initialUser,
   })  : _api = apiGateway,
         _offline = offlineDemo ?? const OfflineDemoService() {
+    _currentUser = initialUser ??
+        OfflineDemoService.demoAccounts.firstWhere(
+          (u) => u.username == 'khoa_cntt',
+          orElse: () => OfflineDemoService.demoAccounts.last,
+        );
+    _localUsers.addAll(OfflineDemoService.demoAccounts);
     _seedOfflineCache();
   }
 
   final ApiGatewayService _api;
   final OfflineDemoService _offline;
+
+  AuthUser? _currentUser;
+  AuthUser? get currentUser => _currentUser;
+
+  final List<AuthUser> _localUsers = [];
+  final Map<String, String> _localPasswords = {
+    'gv_cmp6086': 'demo1234',
+    'gv_cmp1048': 'demo1234',
+    'gv_cos120': 'demo1234',
+    'tbm_khdl': 'demo1234',
+    'tbm_khmt': 'demo1234',
+    'khoa_cntt': 'demo1234',
+    'admin': 'admin1234',
+  };
 
   bool _useLiveGateway = false;
   bool get useLiveGateway => _useLiveGateway;
@@ -64,14 +85,179 @@ class BatchRepository extends ChangeNotifier {
   }
 
   List<BatchDetail> get cachedBatches {
+    final user = _currentUser;
+    if (user == null) return const [];
     final seen = <String>{};
     final result = <BatchDetail>[];
     for (final b in _batchCache.values) {
-      if (seen.add(b.batchId)) {
+      if (!seen.add(b.batchId)) continue;
+      if (_canUserAccessBatch(user, b)) {
         result.add(b);
       }
     }
     return result;
+  }
+
+  List<CourseConfig> get visibleCourses {
+    final user = _currentUser;
+    if (user == null) return const [];
+    if (user.role == UserRole.lecturer && user.allowedCourses.isNotEmpty) {
+      final filtered = _courses
+          .where((c) => user.allowedCourses.contains(c.courseCode))
+          .toList();
+      if (filtered.isNotEmpty) return filtered;
+    }
+    return _courses;
+  }
+
+  bool _canUserAccessBatch(AuthUser user, BatchDetail batch) {
+    switch (user.role) {
+      case UserRole.admin:
+      case UserRole.qaAdmin:
+        return true;
+      case UserRole.facultyAdmin:
+        return batch.facultyCode == user.facultyCode;
+      case UserRole.deptHead:
+        return batch.departmentCode == user.departmentCode;
+      case UserRole.lecturer:
+        return batch.ownerUsername == user.username;
+    }
+  }
+
+  Future<AuthUser> login({
+    required String username,
+    required String password,
+  }) async {
+    final cleanUser = username.trim();
+    if (_useLiveGateway) {
+      try {
+        final remoteUser = await _api.loginWithUser(cleanUser, password);
+        if (remoteUser != null) {
+          _currentUser = remoteUser;
+          await _refreshRemoteBatches();
+          _lastGatewayNotice = null;
+          notifyListeners();
+          return remoteUser;
+        }
+      } catch (e) {
+        throw ArgumentError('Đăng nhập thất bại: $e');
+      }
+    }
+
+    final expectedPass = _localPasswords[cleanUser];
+    if (expectedPass == null || expectedPass != password) {
+      throw ArgumentError('Sai tên đăng nhập hoặc mật khẩu.');
+    }
+    final found = _localUsers.firstWhere((u) => u.username == cleanUser);
+    _currentUser = found;
+    _lastGatewayNotice = null;
+    notifyListeners();
+    return found;
+  }
+
+  Future<AuthUser> register({
+    required String username,
+    required String password,
+    required String fullName,
+    String email = '',
+    required UserRole role,
+    required String facultyCode,
+    required String departmentCode,
+  }) async {
+    final cleanUser = username.trim();
+    if (cleanUser.length < 3) {
+      throw ArgumentError('Tên đăng nhập cần tối thiểu 3 ký tự.');
+    }
+    if (password.length < 6) {
+      throw ArgumentError('Mật khẩu cần tối thiểu 6 ký tự.');
+    }
+    if (fullName.trim().isEmpty) {
+      throw ArgumentError('Vui lòng nhập họ và tên.');
+    }
+
+    if (_useLiveGateway) {
+      final remoteUser = await _api.registerUser(
+        username: cleanUser,
+        password: password,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        role: role,
+        facultyCode: facultyCode,
+        departmentCode: departmentCode,
+      );
+      if (remoteUser != null) {
+        _currentUser = remoteUser;
+        _lastGatewayNotice = null;
+        notifyListeners();
+        return remoteUser;
+      }
+    }
+
+    if (_localPasswords.containsKey(cleanUser)) {
+      throw ArgumentError('Tài khoản "$cleanUser" đã tồn tại.');
+    }
+
+    final faculty = kHutechOrgUnits.firstWhere(
+      (f) => f.code == facultyCode,
+      orElse: () => kHutechOrgUnits.first,
+    );
+    final dept = faculty.departments.firstWhere(
+      (d) => d.code == departmentCode,
+      orElse: () => faculty.departments.first,
+    );
+
+    final created = AuthUser(
+      username: cleanUser,
+      fullName: fullName.trim(),
+      email: email.trim(),
+      role: role,
+      facultyCode: faculty.code,
+      facultyName: faculty.name,
+      departmentCode: role == UserRole.facultyAdmin ? 'ALL' : dept.code,
+      departmentName: role == UserRole.facultyAdmin ? 'Toàn ${faculty.name}' : dept.name,
+      allowedCourses: const [],
+    );
+    _localUsers.add(created);
+    _localPasswords[cleanUser] = password;
+    _currentUser = created;
+    _lastGatewayNotice = null;
+    notifyListeners();
+    return created;
+  }
+
+  Future<void> switchDemoAccount(AuthUser account) async {
+    _currentUser = account;
+    if (_useLiveGateway) {
+      try {
+        final pass = _localPasswords[account.username] ?? 'demo1234';
+        await _api.loginWithUser(account.username, pass);
+        await _refreshRemoteBatches();
+      } catch (_) {
+        // Keep seamless offline switch if gateway is unreachable.
+      }
+    }
+    _lastGatewayNotice = null;
+    notifyListeners();
+  }
+
+  void logout() {
+    _api.logout();
+    _currentUser = null;
+    _lastGatewayNotice = null;
+    notifyListeners();
+  }
+
+  Future<void> _refreshRemoteBatches() async {
+    try {
+      final res = await _api.fetchBatches();
+      _recordMetrics(res);
+      for (final b in res.data) {
+        _batchCache[b.batchId] = b;
+        _batchCache[b.courseCode] = b;
+      }
+    } catch (_) {
+      // Ignore if offline.
+    }
   }
 
   Future<void> _ensureAuthenticated() async {
@@ -161,7 +347,15 @@ class BatchRepository extends ChangeNotifier {
   /// Loads or triggers a demo batch for a course (`CMP6086`, `COS120`, `COS321`, `CMP1048`).
   Future<BatchDetail> loadCourseDemoBatch(String courseCode) async {
     final code = courseCode.toUpperCase();
-    final stale = _batchCache[code] ?? _offline.getDemoBatch(code);
+    final template = _offline.getDemoBatch(code);
+    final user = _currentUser;
+    final stale = (user != null && user.role == UserRole.lecturer)
+        ? template.copyWith(
+            ownerUsername: user.username,
+            departmentCode: user.departmentCode,
+            facultyCode: user.facultyCode,
+          )
+        : template;
     _batchCache[code] = stale;
     _batchCache[stale.batchId] = stale;
 
@@ -410,6 +604,8 @@ class BatchRepository extends ChangeNotifier {
     return _offline.answerOffline(
       question: question,
       activeBatch: activeBatch,
+      currentUser: _currentUser,
+      scopedBatches: cachedBatches,
     );
   }
 

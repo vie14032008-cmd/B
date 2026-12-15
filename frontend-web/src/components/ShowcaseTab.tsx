@@ -16,6 +16,7 @@ interface ShowcaseTabProps {
   onGoWorkspace: () => void;
   onGoAnalytics: () => void;
   onGoAgent: () => void;
+  onGoCatalog?: () => void;
 }
 
 const WORKFLOW_STEPS = [
@@ -51,30 +52,37 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
   onGoWorkspace,
   onGoAnalytics,
   onGoAgent,
+  onGoCatalog,
 }) => {
   return (
     <Box direction="vertical" gap="SP4" className="qt06-responsive-container">
       {/* Hero Banner */}
       <Box padding="SP6" className="qt06-hero-surface">
-        <Box direction="vertical" gap="SP3">
-          <Box direction="horizontal" gap="SP2" flexWrap="wrap">
+        <Box direction="vertical" gap="SP3" className="qt06-wrap-text">
+          <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
+            <img
+              src="/hutech-logo.png"
+              alt="HUTECH Logo"
+              className="qt06-hutech-logo-hero"
+            />
             <Badge skin="premium" uppercase={false}>
-              HUTECH QT06-ĐBCL Automation
+              HUTECH (DKC) · QT06
             </Badge>
             <Badge skin="success" uppercase={false}>
-              4 Học phần thực tế · Decimal Precision
+              59 Ngành · Zero-Template AI
             </Badge>
             <Badge skin="standard" uppercase={false}>
-              Microservices + Web WDS + Flutter Cross-Device
+              Decimal · Web &amp; Mobile
             </Badge>
           </Box>
           <Heading size="large" light>
-            Nền tảng Tự động hóa Đánh giá Chuẩn Đầu Ra Học Phần (QT06 CLO)
+            Cổng ĐBCL &amp; Tự động hóa Đánh giá Chuẩn Đầu Ra Học Phần (QT06 CLO)
           </Heading>
           <Text light size="medium">
-            Giải phóng giảng viên khỏi thao tác Excel thủ công cuối kỳ: chuẩn hóa bảng điểm đa định dạng,
-            kiểm toán công thức ẩn bằng AST/OpenPyXL, đối soát minh bạch từng sinh viên và xuất trọn bộ
-            biểu mẫu BM02b, BM04, BM05a,b, BM06, TinhDiemCLO &amp; DOCX chỉ trong vài giây.
+            Chuẩn hóa quy trình đánh giá CLO toàn trường HUTECH (59 mã ngành chính quy, 4 học phần mẫu
+            CMP6086/CMP1048/COS120/COS321 và chế độ Zero-Template AI tự suy luận cấu trúc mọi môn học):
+            kiểm toán công thức Excel ẩn, đối soát minh bạch từng sinh viên và xuất trọn bộ BM02b, BM04,
+            BM05a,b, BM06, TinhDiemCLO, DOCX &amp; PDF có nhận diện HUTECH.
           </Text>
           <Box direction="horizontal" gap="SP2" flexWrap="wrap" paddingTop="SP1">
             <Button prefixIcon={<UploadExport />} onClick={onGoWorkspace}>
@@ -86,12 +94,17 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
             <Button priority="secondary" prefixIcon={<Sparkles />} onClick={onGoAgent}>
               Hỏi Trợ lý AI QT06
             </Button>
+            {onGoCatalog && (
+              <Button priority="secondary" onClick={onGoCatalog}>
+                Danh mục 55+ Ngành &amp; HP HUTECH
+              </Button>
+            )}
           </Box>
         </Box>
       </Box>
 
       {/* Pain Points Comparison */}
-      <Box className="qt06-grid-2col">
+      <div className="qt06-grid-2col">
         <Card>
           <Card.Header
             title="Thực trạng thủ công (AS-IS)"
@@ -153,7 +166,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
             </Box>
           </Card.Content>
         </Card>
-      </Box>
+      </div>
 
       {/* 5-step Workflow Pipeline */}
       <Card>
@@ -163,7 +176,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
         />
         <Card.Divider />
         <Card.Content>
-          <Box className="qt06-grid-5step">
+          <div className="qt06-grid-5step">
             {WORKFLOW_STEPS.map((item) => (
               <Box
                 key={item.step}
@@ -184,7 +197,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
                 </Text>
               </Box>
             ))}
-          </Box>
+          </div>
         </Card.Content>
       </Card>
 
@@ -193,11 +206,11 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
         <Card.Header
           title="Kiến trúc Microservices, Thích ứng Đa Màn hình & Tối ưu Độ trễ"
           subtitle="Giải thích cơ chế nhận diện kích thước màn hình trên mọi thiết bị & kiểm soát độ trễ bằng 0ms cục bộ"
-          suffix={<Badge skin="neutralStandard" uppercase={false}>Web WDS + Flutter + FastAPI</Badge>}
+          suffix={<Badge skin="neutralStandard" uppercase={false}>Web WDS + Flutter</Badge>}
         />
         <Card.Divider />
         <Card.Content>
-          <Box className="qt06-grid-2col">
+          <div className="qt06-grid-2col">
             <Box direction="vertical" gap="SP2">
               <Text weight="bold" size="small">
                 1. Nhận diện kích thước màn hình chính xác trên mọi thiết bị
@@ -212,8 +225,8 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
               <Text size="small">
                 • <strong>Web WDS (ứng dụng này):</strong> Dùng <code>viewport-fit=cover</code>,{" "}
                 <code>env(safe-area-inset-*)</code>, đơn vị <code>100dvh</code> và CSS Container Queries{" "}
-                (<code>@container</code>) để từng Card/Grid tự co giãn theo vùng chứa thực tế (xem thanh
-                Telemetry ở trên khi bạn kéo co trình duyệt!).
+                (<code>@container</code>) để từng Card/Grid tự co giãn mượt mà trên cả điện thoại
+                360px lẫn màn hình máy tính 1440px+.
               </Text>
             </Box>
 
@@ -233,7 +246,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
                 trạng thái tức thời qua <strong>SSE</strong> (<code>/api/v1/events/stream</code>).
               </Text>
             </Box>
-          </Box>
+          </div>
         </Card.Content>
       </Card>
 
@@ -245,7 +258,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
         />
         <Card.Divider />
         <Card.Content>
-          <Box className="qt06-grid-auto">
+          <div className="qt06-grid-auto">
             {courses.map((c) => (
               <Box
                 key={c.code}
@@ -286,7 +299,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
                 )}
               </Box>
             ))}
-          </Box>
+          </div>
         </Card.Content>
       </Card>
     </Box>

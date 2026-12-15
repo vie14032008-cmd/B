@@ -6,6 +6,86 @@ import 'offline_demo_data.dart';
 class OfflineDemoService {
   const OfflineDemoService();
 
+  static const List<AuthUser> demoAccounts = [
+    AuthUser(
+      username: 'gv_cmp6086',
+      fullName: 'Bùi Danh Hường',
+      email: 'huongbd@hutech.edu.vn',
+      role: UserRole.lecturer,
+      facultyCode: 'CNTT',
+      facultyName: 'Khoa Công nghệ Thông tin',
+      departmentCode: 'BM_KHDL',
+      departmentName: 'Bộ môn Khoa học dữ liệu & AI',
+      allowedCourses: ['CMP6086'],
+    ),
+    AuthUser(
+      username: 'gv_cmp1048',
+      fullName: 'ThS. Lê Minh Hải',
+      email: 'hailm@hutech.edu.vn',
+      role: UserRole.lecturer,
+      facultyCode: 'CNTT',
+      facultyName: 'Khoa Công nghệ Thông tin',
+      departmentCode: 'BM_KHDL',
+      departmentName: 'Bộ môn Khoa học dữ liệu & AI',
+      allowedCourses: ['CMP1048'],
+    ),
+    AuthUser(
+      username: 'gv_cos120',
+      fullName: 'ThS. Phạm Quốc Bảo',
+      email: 'baopq@hutech.edu.vn',
+      role: UserRole.lecturer,
+      facultyCode: 'CNTT',
+      facultyName: 'Khoa Công nghệ Thông tin',
+      departmentCode: 'BM_KHMT',
+      departmentName: 'Bộ môn Khoa học Máy tính',
+      allowedCourses: ['COS120', 'COS321'],
+    ),
+    AuthUser(
+      username: 'tbm_khdl',
+      fullName: 'TS. Nguyễn Hoàng Nam (TBM KHDL)',
+      email: 'namnh@hutech.edu.vn',
+      role: UserRole.deptHead,
+      facultyCode: 'CNTT',
+      facultyName: 'Khoa Công nghệ Thông tin',
+      departmentCode: 'BM_KHDL',
+      departmentName: 'Bộ môn Khoa học dữ liệu & AI',
+      allowedCourses: ['CMP6086', 'CMP1048'],
+    ),
+    AuthUser(
+      username: 'tbm_khmt',
+      fullName: 'TS. Đặng Thị Lan (TBM KHMT)',
+      email: 'landt@hutech.edu.vn',
+      role: UserRole.deptHead,
+      facultyCode: 'CNTT',
+      facultyName: 'Khoa Công nghệ Thông tin',
+      departmentCode: 'BM_KHMT',
+      departmentName: 'Bộ môn Khoa học Máy tính',
+      allowedCourses: ['COS120', 'COS321'],
+    ),
+    AuthUser(
+      username: 'khoa_cntt',
+      fullName: 'PGS.TS. Trần Văn Khoa (BCN Khoa CNTT)',
+      email: 'khoacntt@hutech.edu.vn',
+      role: UserRole.facultyAdmin,
+      facultyCode: 'CNTT',
+      facultyName: 'Khoa Công nghệ Thông tin',
+      departmentCode: 'ALL',
+      departmentName: 'Toàn Khoa CNTT',
+      allowedCourses: ['CMP6086', 'CMP1048', 'COS120', 'COS321'],
+    ),
+    AuthUser(
+      username: 'admin',
+      fullName: 'Phòng ĐBCL HUTECH (DKC)',
+      email: 'dbcl@hutech.edu.vn',
+      role: UserRole.admin,
+      facultyCode: 'HUTECH',
+      facultyName: 'Trường Đại học Công nghệ TP.HCM',
+      departmentCode: 'ALL',
+      departmentName: 'Phòng Đảm bảo Chất lượng',
+      allowedCourses: ['CMP6086', 'CMP1048', 'COS120', 'COS321'],
+    ),
+  ];
+
   static const List<CourseConfig> coursePresets = [
     CourseConfig(
       courseCode: 'CMP6086',
@@ -384,11 +464,17 @@ class OfflineDemoService {
     final String sourceFilename;
     final List<FormulaAnomaly> anomalies;
 
+    final String ownerUsername;
+    final String departmentCode;
+    const String facultyCode = 'CNTT';
+
     switch (normalized) {
       case 'COS120':
         students = OfflineDemoData.cos120Students;
         classCode = '25DTHB3';
         sourceFilename = '(2026) COS120-QT - LT CTDL &GT 25DTHB3.xlsx';
+        ownerUsername = 'gv_cos120';
+        departmentCode = 'BM_KHMT';
         anomalies = const [
           FormulaAnomaly(
             code: 'HEADER_COPY_PASTE',
@@ -416,6 +502,8 @@ class OfflineDemoService {
         students = OfflineDemoData.cos321Students;
         classCode = '25DTHD1';
         sourceFilename = '(2026) COS321-TH CTDL&GT_25DTHD1.xlsx';
+        ownerUsername = 'gv_cos120';
+        departmentCode = 'BM_KHMT';
         anomalies = const [
           FormulaAnomaly(
             code: 'FORMULA_ANOMALY',
@@ -443,6 +531,8 @@ class OfflineDemoService {
         students = OfflineDemoData.cmp1048Students;
         classCode = '23DKHA1';
         sourceFilename = 'CMP1048_Tinh diem CLO (Bang 1, Bang 2, Tong hop).xlsx';
+        ownerUsername = 'gv_cmp1048';
+        departmentCode = 'BM_KHDL';
         anomalies = const [
           FormulaAnomaly(
             code: 'MULTI_CLO_SPLIT',
@@ -461,6 +551,8 @@ class OfflineDemoService {
         students = OfflineDemoData.cmp6086Students;
         classCode = '26DKHA1';
         sourceFilename = 'Rubric Bảng điểm QT-CK 26DKHA1.xlsx';
+        ownerUsername = 'gv_cmp6086';
+        departmentCode = 'BM_KHDL';
         anomalies = const [
           FormulaAnomaly(
             code: 'DUAL_ROUNDING_DIFF',
@@ -509,6 +601,9 @@ class OfflineDemoService {
       etag: 'offline-$normalized-v1',
       isFromOfflineSnapshot: true,
       updatedAtLabel: 'Snapshot Offline (${students.length} SV)',
+      ownerUsername: ownerUsername,
+      departmentCode: departmentCode,
+      facultyCode: facultyCode,
     );
   }
 
@@ -542,13 +637,89 @@ class OfflineDemoService {
   AgentMessage answerOffline({
     required String question,
     BatchDetail? activeBatch,
+    AuthUser? currentUser,
+    List<BatchDetail> scopedBatches = const [],
   }) {
     final q = question.toLowerCase();
-    final batch = activeBatch ?? getDemoBatch('COS321');
+    final batch = activeBatch ??
+        (scopedBatches.isNotEmpty ? scopedBatches.first : getDemoBatch('COS321'));
     final traces = <String>['inspect_course_rules(${batch.courseCode})'];
     final buffer = StringBuffer();
 
-    if (q.contains('l10') ||
+    if (q.contains('cải tiến') ||
+        q.contains('nhận xét') ||
+        q.contains('soạn báo cáo') ||
+        q.contains('sổ theo dõi') ||
+        q.contains('bm06')) {
+      traces.add('draft_improvement_report(${batch.batchId})');
+      final weakClos = batch.cloSummaries.where((c) => !c.isAchieved).toList();
+      final achievedClos = batch.cloSummaries.where((c) => c.isAchieved).toList();
+      buffer.writeln(
+        'Phân tích kết quả & Giải pháp cải tiến QT06 (${batch.courseCode} - Lớp ${batch.classCode}, ${batch.totalStudents} SV):',
+      );
+      buffer.writeln(
+        '• Kết quả đạt CĐR: ${achievedClos.length}/${batch.cloSummaries.length} CLO đạt ngưỡng >=70% '
+        '(${batch.cloSummaries.map((c) => "${c.cloCode}: ${(c.passRate * 100).toStringAsFixed(1)}%").join(", ")}).',
+      );
+      if (batch.absentCount > 0) {
+        buffer.writeln(
+          '• Ghi nhận ${batch.absentCount} sinh viên vắng thi/vắng thực hành (V -> F), cần nhắc nhở chuyên cần sớm ở tuần giữa kỳ.',
+        );
+      }
+      if (weakClos.isNotEmpty) {
+        buffer.writeln(
+          '• Giải pháp cải tiến cho ${weakClos.map((c) => c.cloCode).join(", ")}: tăng bài tập thực hành có hướng dẫn trên lớp, bổ sung rubric phản hồi nhanh trước tuần 10 và rà soát đối chiếu câu hỏi đánh giá.',
+        );
+      } else {
+        buffer.writeln(
+          '• Giải pháp duy trì & nâng cao: chuẩn hóa ngân hàng rubric theo Khung đề thi 2026 và giữ tỷ trọng thực hành/đánh giá quá trình.',
+        );
+      }
+      if (batch.anomalies.isNotEmpty) {
+        buffer.writeln(
+          '• Lưu ý kỹ thuật: đã kiểm toán và hiệu chỉnh ${batch.anomalies.length} cảnh báo công thức/dữ liệu nguồn trước khi xuất BM04/BM05a,b/BM06.',
+        );
+      }
+    } else if (q.contains('tổng hợp') ||
+        q.contains('tiến độ') ||
+        q.contains('bộ môn') ||
+        q.contains('khoa') ||
+        q.contains('toàn trường') ||
+        q.contains('chưa chốt') ||
+        q.contains('< 70%') ||
+        q.contains('<70%')) {
+      final role = currentUser?.role ?? UserRole.lecturer;
+      final scopeList = scopedBatches;
+      traces.add(
+        'summarize_scope_governance(role=${role.apiValue}, scope=${currentUser?.departmentCode ?? "ALL"})',
+      );
+      final finalizedCount = scopeList.where((b) => b.isFinalized).length;
+      final pendingCount = scopeList.length - finalizedCount;
+      final weakBatches = scopeList
+          .where((b) => b.cloSummaries.any((c) => !c.isAchieved))
+          .toList();
+      final anomalyBatches =
+          scopeList.where((b) => b.anomalies.any((a) => a.isCritical)).toList();
+
+      buffer.writeln(
+        'Tổng hợp quản trị QT06 — ${role.displayLabel} (${currentUser?.fullName ?? "HUTECH"}):',
+      );
+      buffer.writeln(
+        '• Phạm vi hiển thị: ${scopeList.length} lớp học phần ($finalizedCount đã chốt QT06, $pendingCount đang rà soát/chờ chốt).',
+      );
+      if (weakBatches.isEmpty) {
+        buffer.writeln('• Chuẩn đầu ra: 100% lớp trong phạm vi đạt >=70% ở tất cả CLO.');
+      } else {
+        buffer.writeln(
+          '• Lớp có CLO < 70%: ${weakBatches.map((b) => "${b.courseCode}(${b.classCode})").join(", ")}.',
+        );
+      }
+      if (anomalyBatches.isNotEmpty) {
+        buffer.writeln(
+          '• Cảnh báo công thức nghiêm trọng: ${anomalyBatches.map((b) => "${b.courseCode} (${b.anomalies.first.cellRef})").join(", ")} — cần kiểm tra trước khi chốt.',
+        );
+      }
+    } else if (q.contains('l10') ||
         q.contains('công thức') ||
         q.contains('formula') ||
         q.contains('cos321') ||
@@ -597,9 +768,9 @@ class OfflineDemoService {
     } else {
       traces.add('trace_student_clo(${batch.courseCode})');
       buffer.writeln(
-          'Trợ lý QT06 (Offline Auditor) đang theo dõi lô ${batch.courseCode} (${batch.classCode}, ${batch.totalStudents} SV, ${batch.anomalies.length} cảnh báo công thức).');
+          'Trợ lý QT06 đang theo dõi lô ${batch.courseCode} (${batch.classCode}, ${batch.totalStudents} SV, ${batch.anomalies.length} cảnh báo công thức).');
       buffer.writeln(
-          'Bạn có thể hỏi về: "Kiểm tra lỗi công thức L10", "Giải thích chênh lệch làm tròn", hoặc "Kiểm tra mức đạt CLO >=70%".');
+          'Bạn có thể yêu cầu: "Soạn nhận xét & giải pháp cải tiến QT06", "Tổng hợp tiến độ & CLO < 70%", hoặc "Kiểm tra lỗi công thức L10".');
     }
 
     return AgentMessage(

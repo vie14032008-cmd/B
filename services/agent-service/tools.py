@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from services.shared.course_presets import COURSE_PRESETS, get_course_preset
-from services.shared.db import get_batch_detail
+from services.shared.db import get_batch_detail, list_batches
 
 
 def inspect_course_rules(course_code: str) -> dict[str, Any]:
@@ -192,6 +192,133 @@ def verify_qt06_readiness(batch_id: int, db_path: Optional[Path] = None) -> dict
             "So_theo_doi_KTDG.docx",
             "Rubric.docx",
         ],
+    }
+
+
+def draft_improvement_report(batch_id: int, db_path: Optional[Path] = None) -> dict[str, Any]:
+    """Tool 6: Draft academic Vietnamese QT06 improvement & analysis paragraph for Sổ theo dõi / BM06."""
+    batch = get_batch_detail(batch_id, db_path=db_path)
+    if batch is None:
+        return {"error": f"Không tìm thấy batch {batch_id}."}
+
+    preset = get_course_preset(batch["course_code"])
+    summary = batch.get("summary") or {}
+    clos_map = summary.get("clos") or {}
+    total_sv = int(summary.get("total_students") or len(batch.get("students") or []))
+    absent_cnt = int(summary.get("absent_count") or 0)
+    avg_score = float(summary.get("average_score") or 0.0)
+
+    passed_clos: list[str] = []
+    failed_clos: list[str] = []
+    for clo in preset.clos:
+        info = clos_map.get(clo.code) or {}
+        pct = float(info.get("rate_pct") or 0.0)
+        if pct >= 70.0:
+            passed_clos.append(f"{clo.code} ({pct:.1f}%)")
+        else:
+            failed_clos.append(f"{clo.code} ({pct:.1f}%)")
+
+    # Identify weak criteria (average < 60% of max_raw)
+    students = batch.get("students") or []
+    weak_criteria: list[str] = []
+    for crit in preset.criteria:
+        vals = [
+            float(s["raw_scores"][crit.key])
+            for s in students
+            if not s.get("is_absent") and isinstance((s.get("raw_scores") or {}).get(crit.key), (int, float))
+        ]
+        if vals and crit.max_raw > 0:
+            ratio = (sum(vals) / len(vals)) / crit.max_raw
+            if ratio < 0.60:
+                weak_criteria.append(f"{crit.key} – {crit.label} (TB {sum(vals)/len(vals):.2f}/{crit.max_raw:g})")
+
+    lines = [
+        f"Kết quả đánh giá học phần {preset.name} ({preset.code}) – Lớp {batch.get('class_code', '')} (Sĩ số lấy mẫu: {total_sv} SV, điểm HP trung bình: {avg_score:.2f}/10, vắng: {absent_cnt} SV):"
+    ]
+    if passed_clos:
+        lines.append(f"- Các chuẩn đầu ra đạt yêu cầu QT06 (≥70% SV đạt ≥60% điểm tối đa): {', '.join(passed_clos)}.")
+    if failed_clos:
+        lines.append(
+            f"- Các chuẩn đầu ra chưa đạt ngưỡng 70%: {', '.join(failed_clos)}. "
+            + (f"Tiêu chí có mức điểm thấp cần lưu ý: {'; '.join(weak_criteria)}. " if weak_criteria else "")
+            + "Giải pháp cải tiến: Bổ sung bài tập mẫu có hướng dẫn, tăng thời lượng ôn tập giải thuật/thực hành trọng tâm cho các tiêu chí gắn với nhóm CLO chưa đạt, và nhắc nhở chuyên cần sớm từ tuần 3."
+        )
+    else:
+        lines.append("- Toàn bộ chuẩn đầu ra đều đạt chuẩn ≥70%; đề xuất tiếp tục duy trì Rubric hiện hành và cập nhật ngân hàng câu hỏi đánh giá định kỳ.")
+
+    if batch.get("anomalies"):
+        lines.append(f"- Ghi chú kiểm toán dữ liệu nguồn: Đã phát hiện {len(batch['anomalies'])} cảnh báo công thức/biểu mẫu trong tệp gốc và chuẩn hóa theo quy trình QT06.")
+
+    draft_text = "\n".join(lines)
+    return {
+        "batch_id": batch_id,
+        "course_code": batch["course_code"],
+        "class_code": batch["class_code"],
+        "passed_clos": passed_clos,
+        "failed_clos": failed_clos,
+        "weak_criteria": weak_criteria,
+        "draft_text": draft_text,
+    }
+
+
+def summarize_scope_governance(
+    *,
+    user_role: str = "lecturer",
+    username: str = "",
+    department_code: str = "",
+    faculty_code: str = "",
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Tool 7: Strictly scope-isolated governance summary for Lecturer / Dept Head / Faculty Admin / QA."""
+    role = (user_role or "lecturer").strip().lower()
+    if role in ("admin", "qa_admin"):
+        batches = list_batches(db_path=db_path)
+        scope_label = "Toàn trường HUTECH (DKC)"
+    elif role == "faculty_admin":
+        batches = list_batches(faculty_code=faculty_code or "CNTT", db_path=db_path)
+        scope_label = f"Khoa {faculty_code or 'CNTT'}"
+    elif role == "dept_head":
+        batches = list_batches(department_code=department_code or "BM_KHDL", db_path=db_path)
+        scope_label = f"Bộ môn {department_code or 'BM_KHDL'}"
+    else:
+        batches = list_batches(owner_username=username, db_path=db_path) if username else []
+        scope_label = f"Cá nhân giảng viên ({username})"
+
+    finalized_count = sum(1 for b in batches if b["status"] == "finalized")
+    pending_count = len(batches) - finalized_count
+    total_anomalies = sum(int(b.get("anomaly_count") or 0) for b in batches)
+    total_discrepancies = sum(int(b.get("discrepancy_count") or 0) for b in batches)
+
+    classes_below_70: list[dict[str, Any]] = []
+    unfinalized_classes: list[str] = []
+    for b in batches:
+        if b["status"] != "finalized":
+            unfinalized_classes.append(f"{b['course_code']}-{b['class_code']} (ID {b['id']}, {b['status']})")
+        det = get_batch_detail(b["id"], db_path=db_path)
+        if det:
+            clos = (det.get("summary") or {}).get("clos") or {}
+            low_clos = [f"{k}:{v.get('rate_pct')}%" for k, v in clos.items() if float(v.get("rate_pct") or 0) < 70.0]
+            if low_clos:
+                classes_below_70.append(
+                    {
+                        "batch_id": b["id"],
+                        "course_code": b["course_code"],
+                        "class_code": b["class_code"],
+                        "owner": b["owner_username"],
+                        "low_clos": low_clos,
+                    }
+                )
+
+    return {
+        "scope_label": scope_label,
+        "user_role": role,
+        "total_batches": len(batches),
+        "finalized_count": finalized_count,
+        "pending_count": pending_count,
+        "total_anomalies": total_anomalies,
+        "total_discrepancies": total_discrepancies,
+        "classes_below_70": classes_below_70,
+        "unfinalized_classes": unfinalized_classes,
     }
 
 

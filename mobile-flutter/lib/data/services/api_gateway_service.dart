@@ -187,6 +187,11 @@ class ApiGatewayService {
   }
 
   Future<bool> login(String username, String password) async {
+    final user = await loginWithUser(username, password);
+    return user != null;
+  }
+
+  Future<AuthUser?> loginWithUser(String username, String password) async {
     final res = await _postJson('/api/v1/auth/login', {
       'username': username,
       'password': password,
@@ -194,9 +199,56 @@ class ApiGatewayService {
     final token = res.data['access_token']?.toString();
     if (token != null && token.isNotEmpty) {
       _authToken = token;
-      return true;
+      final userMap = res.data['user'] as Map<String, dynamic>?;
+      if (userMap != null) {
+        return AuthUser.fromJson(userMap);
+      }
+      return AuthUser(
+        username: username,
+        fullName: username,
+        role: UserRole.lecturer,
+        facultyCode: 'CNTT',
+        facultyName: 'Khoa Công nghệ Thông tin',
+        departmentCode: 'BM_KHDL',
+        departmentName: 'Bộ môn Khoa học dữ liệu & AI',
+      );
     }
-    return false;
+    return null;
+  }
+
+  Future<AuthUser?> registerUser({
+    required String username,
+    required String password,
+    required String fullName,
+    String email = '',
+    required UserRole role,
+    required String facultyCode,
+    required String departmentCode,
+  }) async {
+    final res = await _postJson('/api/v1/auth/register', {
+      'username': username,
+      'password': password,
+      'full_name': fullName,
+      if (email.trim().isNotEmpty) 'email': email.trim(),
+      'role': role.apiValue,
+      'faculty_code': facultyCode,
+      'department_code': departmentCode,
+    });
+    final token = res.data['access_token']?.toString();
+    if (token != null && token.isNotEmpty) {
+      _authToken = token;
+      final userMap = res.data['user'] as Map<String, dynamic>?;
+      if (userMap != null) {
+        return AuthUser.fromJson(userMap);
+      }
+    }
+    return null;
+  }
+
+  void logout() {
+    _authToken = null;
+    _etagCache.clear();
+    _rawBodyCache.clear();
   }
 
   Future<ApiCallResult<List<CourseConfig>>> fetchCourses() async {

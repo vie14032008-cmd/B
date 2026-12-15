@@ -20,8 +20,10 @@ from tools import (  # noqa: E402
     audit_formula_anomalies,
     detect_course_in_text,
     detect_student_id_in_text,
+    draft_improvement_report,
     explain_discrepancy,
     inspect_course_rules,
+    summarize_scope_governance,
     trace_student_clo,
     verify_qt06_readiness,
 )
@@ -114,8 +116,53 @@ def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> Age
             if res.get("clos_failing_70pct"):
                 parts.append(f"Lưu ý các CLO chưa đạt ngưỡng lớp 70%: {', '.join(res['clos_failing_70pct'])}.")
 
-    # 5. Course rules (default fallback or explicit rule inquiry)
-    if not traces or any(k in low for k in ("quy tắc", "rule", "trọng số", "tỷ trọng", "clo", "preset", "cách tính")):
+    # 5. Draft improvement report (Sổ theo dõi / BM06)
+    if any(k in low for k in ("cải tiến", "nhận xét", "soạn báo cáo", "giải pháp")):
+        if req.batch_id is not None:
+            res = draft_improvement_report(req.batch_id, db_path=db_path)
+            traces.append(
+                AgentToolTrace(
+                    tool="draft_improvement_report",
+                    arguments={"batch_id": req.batch_id},
+                    result_summary=f"Drafted QT06 report ({len(res.get('failed_clos', []))} CLOs < 70%)",
+                )
+            )
+            data["improvement_report"] = res
+            parts.append(f"**Dự thảo Phân tích kết quả & Giải pháp cải tiến QT06**:\n{res.get('draft_text', res.get('error', ''))}")
+        else:
+            parts.append("Vui lòng chọn một lớp học phần (batch) để AI soạn mục Phân tích & Giải pháp cải tiến.")
+
+    # 6. Scope-isolated governance summary
+    if any(k in low for k in ("tổng hợp", "tiến độ", "bộ môn", "khoa", "toàn trường", "chưa chốt", "quản trị", "điểm nghẽn")):
+        res = summarize_scope_governance(
+            user_role=req.user_role,
+            username=req.username,
+            department_code=req.department_code,
+            faculty_code=req.faculty_code,
+            db_path=db_path,
+        )
+        traces.append(
+            AgentToolTrace(
+                tool="summarize_scope_governance",
+                arguments={"user_role": req.user_role, "scope": res["scope_label"]},
+                result_summary=f"{res['total_batches']} classes ({res['finalized_count']} finalized, {res['pending_count']} pending)",
+            )
+        )
+        data["governance_summary"] = res
+        gov_lines = [
+            f"**Tổng hợp quản trị QT06 ({res['scope_label']})**: "
+            f"{res['total_batches']} lớp học phần ({res['finalized_count']} đã chốt, {res['pending_count']} đang xử lý/chờ chốt), "
+            f"{res['total_anomalies']} cảnh báo công thức, {res['total_discrepancies']} chênh lệch điểm."
+        ]
+        if res["classes_below_70"]:
+            below_str = "; ".join(f"{c['course_code']}-{c['class_code']} ({', '.join(c['low_clos'])})" for c in res["classes_below_70"][:5])
+            gov_lines.append(f"- Lớp có CLO dưới chuẩn 70%: {below_str}.")
+        if res["unfinalized_classes"]:
+            gov_lines.append(f"- Lớp chưa chốt hồ sơ: {', '.join(res['unfinalized_classes'][:5])}.")
+        parts.append("\n".join(gov_lines))
+
+    # 7. Course rules (default fallback or explicit rule inquiry)
+    if not traces or any(k in low for k in ("quy tắc", "rule", "trọng số", "tỷ trọng", "preset", "cách tính")):
         res = inspect_course_rules(course_code)
         traces.append(
             AgentToolTrace(

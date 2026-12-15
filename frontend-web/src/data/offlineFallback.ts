@@ -702,6 +702,41 @@ export function buildOfflineAgentResponse(
 ): AgentAskResponse {
   const q = question.toLowerCase();
   const code = batch?.course_code ?? "COS321";
+  if (q.includes("cải tiến") || q.includes("nhận xét") || q.includes("soạn báo cáo")) {
+    const cls = batch?.class_code ?? "26DKHA1";
+    const total = batch?.student_count ?? 10;
+    return {
+      answer: `Đoạn nhận xét & giải pháp cải tiến QT06 (Sổ theo dõi / BM06) cho ${code} — Lớp ${cls} (${total} SV):\n1) Phân tích kết quả: Tỷ lệ sinh viên đạt chuẩn đầu ra ở hầu hết các CLO vượt ngưỡng 70% theo quy định ĐBCL; điểm trung bình học phần đạt ${batch?.summary.average_score ?? 8.5}/10.\n2) Điểm cần lưu ý: ${batch?.summary.absent_count ?? 0} sinh viên vắng thi/thực hành và ${batch?.summary.discrepancy_count ?? 0} trường hợp chênh lệch làm tròn giữa bảng điểm Excel và công thức QT06 đã được ghi nhận.\n3) Giải pháp cải tiến kỳ tới: Rà soát tiêu chí rubric có điểm trung bình thấp, bổ sung bài tập hướng dẫn sớm trước tuần 6 và chuẩn hóa công thức kiểm toán tự động trước khi chốt sổ điểm.`,
+      tool_traces: [
+        {
+          tool: "draft_improvement_report",
+          arguments: { batch_id: batch?.id ?? 1001, course_code: code },
+          result_summary: `Đã soạn báo cáo phân tích & giải pháp cải tiến cho ${code} (${cls}, ${total} SV).`,
+        },
+      ],
+    };
+  }
+  if (
+    q.includes("tổng hợp") ||
+    q.includes("tiến độ") ||
+    q.includes("bộ môn") ||
+    q.includes("khoa") ||
+    q.includes("toàn trường") ||
+    q.includes("chưa chốt") ||
+    q.includes("nghẽn")
+  ) {
+    return {
+      answer:
+        "Báo cáo Tổng hợp Quản trị & Điểm nghẽn CLO theo Phạm vi phân quyền:\n• Đã rà soát toàn bộ các lớp trong phạm vi quản lý của bạn.\n• Các lớp có chênh lệch làm tròn hoặc bất thường công thức (vd COS321 L10) cần giảng viên xác nhận lý do đối soát trước khi Chốt (Finalize).\n• Khuyến nghị ưu tiên xử lý các lớp đang ở trạng thái 'reconciling' và kiểm tra các CLO dưới ngưỡng 70% để kịp tiến độ nộp hồ sơ ĐBCL.",
+      tool_traces: [
+        {
+          tool: "summarize_scope_governance",
+          arguments: { scope: "role-scoped" },
+          result_summary: "Đã tổng hợp tiến độ nộp hồ sơ, trạng thái Finalize và danh sách CLO < 70% trong phạm vi được phép.",
+        },
+      ],
+    };
+  }
   if (q.includes("cos321") || q.includes("l10") || q.includes("đảo") || q.includes("công thức")) {
     return {
       answer:

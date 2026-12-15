@@ -25,12 +25,17 @@ for p in (str(ROOT_DIR), str(SERVICE_DIR)):
 
 from auth import (  # noqa: E402
     BUILTIN_LOCKED_COURSES,
+    HUTECH_ORG_UNITS,
+    assert_batch_access,
     assert_course_access,
     authenticate_user,
     create_access_token,
+    ensure_default_users_seeded,
     get_current_user,
+    register_user,
 )
 from services.shared.course_presets import COURSE_PRESETS, get_course_preset  # noqa: E402
+from services.shared.hutech_catalog import get_catalog_summary, search_majors, search_subjects  # noqa: E402
 from services.shared.db import (  # noqa: E402
     create_batch,
     finalize_batch,
@@ -54,6 +59,7 @@ from services.shared.schemas import (  # noqa: E402
     LoginResponse,
     ParsedStudentRecord,
     ReconcileRequest,
+    RegisterRequest,
     UserDTO,
 )
 from services.shared.service_loader import load_service_module  # noqa: E402
@@ -108,6 +114,7 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    ensure_default_users_seeded()
     yield
 
 
@@ -163,6 +170,18 @@ def login(req: LoginRequest):
     return LoginResponse(access_token=token, user=user)
 
 
+@app.post("/api/v1/auth/register", response_model=LoginResponse)
+def register(req: RegisterRequest):
+    user = register_user(req)
+    token = create_access_token(user)
+    return LoginResponse(access_token=token, user=user)
+
+
+@app.get("/api/v1/auth/org-units")
+def get_org_units():
+    return HUTECH_ORG_UNITS
+
+
 @app.get("/api/v1/auth/me", response_model=UserDTO)
 def auth_me(user: UserDTO = Depends(get_current_user)):
     return user
@@ -171,6 +190,29 @@ def auth_me(user: UserDTO = Depends(get_current_user)):
 @app.get("/api/v1/courses")
 def get_courses():
     return [p.model_dump() for p in list_all_courses()]
+
+
+@app.get("/api/v1/catalog/summary")
+def get_hutech_catalog_summary():
+    return get_catalog_summary()
+
+
+@app.get("/api/v1/catalog/majors")
+def get_hutech_catalog_majors(
+    q: str = Query(default=""),
+    cluster: str = Query(default=""),
+    faculty: str = Query(default=""),
+):
+    return search_majors(q=q, cluster=cluster, faculty=faculty)
+
+
+@app.get("/api/v1/catalog/subjects")
+def get_hutech_catalog_subjects(
+    q: str = Query(default=""),
+    prefix: str = Query(default=""),
+    major_code: str = Query(default=""),
+):
+    return search_subjects(q=q, prefix=prefix, major_code=major_code)
 
 
 @app.post("/api/v1/courses")
@@ -245,12 +287,14 @@ async def infer_course_endpoint(
 
 @app.get("/api/v1/batches")
 def get_batches(request: Request, user: UserDTO = Depends(get_current_user)):
-    if user.role == "admin":
-        allowed = None
+    if user.role in ("admin", "qa_admin"):
+        items = list_batches()
+    elif user.role == "faculty_admin":
+        items = list_batches(faculty_code=user.faculty_code)
+    elif user.role == "dept_head":
+        items = list_batches(department_code=user.department_code)
     else:
-        custom_codes = list_custom_course_codes_for_user(user.username)
-        allowed = list(dict.fromkeys([*user.allowed_courses, *custom_codes]))
-    items = list_batches(allowed_courses=allowed)
+        items = list_batches(owner_username=user.username)
     return _json_with_etag(request, items)
 
 
@@ -329,6 +373,8 @@ async def _run_pipeline_and_persist(
         semester=ingestion.semester,
         lecturer_name=ingestion.lecturer_name,
         owner_username=owner.username,
+        faculty_code=owner.faculty_code,
+        department_code=owner.department_code,
         status=status_str,
         source_filename=ingestion.source_filename,
         errors=ingestion.errors,
@@ -471,7 +517,7 @@ def get_batch(
     detail = get_batch_detail(batch_id, only_discrepancy=(filter == "discrepancy"))
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
-    assert_course_access(user, detail["course_code"])
+    assert_batch_access(user, detail)
     payload = _to_mobile_compact(detail) if view == "mobile" else detail
     return _json_with_etag(request, payload)
 
@@ -486,7 +532,7 @@ async def reconcile_student(
     detail = get_batch_detail(batch_id)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
-    assert_course_access(user, detail["course_code"])
+    assert_batch_access(user, detail)
 
     try:
         decision = save_reconciliation_decision(
@@ -517,7 +563,7 @@ async def recalculate_batch_endpoint(
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
     course_code = str(detail["course_code"]).upper()
-    assert_course_access(user, course_code)
+    assert_batch_access(user, detail)
 
     if payload:
         try:
@@ -580,7 +626,7 @@ async def finalize_batch_endpoint(
     detail = get_batch_detail(batch_id)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
-    assert_course_access(user, detail["course_code"])
+    assert_batch_access(user, detail)
 
     try:
         updated = finalize_batch(batch_id)
@@ -602,7 +648,7 @@ async def export_batch(
     detail = get_batch_detail(batch_id)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
-    assert_course_access(user, detail["course_code"])
+    assert_batch_access(user, detail)
     detail = dict(detail)
     detail["course_preset"] = get_course_preset(detail["course_code"]).model_dump()
 
@@ -639,20 +685,29 @@ async def agent_ask(
         detail = get_batch_detail(req.batch_id)
         if detail is None:
             raise HTTPException(status_code=404, detail=f"Batch {req.batch_id} không tồn tại.")
-        assert_course_access(user, detail["course_code"])
+        assert_batch_access(user, detail)
     elif req.course_code:
         assert_course_access(user, req.course_code)
+
+    scoped_req = req.model_copy(
+        update={
+            "user_role": user.role,
+            "username": user.username,
+            "department_code": user.department_code,
+            "faculty_code": user.faculty_code,
+        }
+    )
 
     if _service_mode() == "distributed":
         urls = _service_urls()
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(f"{urls['agent']}/ask", json=req.model_dump())
+            resp = await client.post(f"{urls['agent']}/ask", json=scoped_req.model_dump())
             if resp.status_code >= 400:
                 raise HTTPException(status_code=resp.status_code, detail=resp.text)
             return AgentAskResponse(**resp.json())
 
     _, _, _, agt_mod = _get_embedded_modules()
-    return agt_mod.run_agent_query(req)
+    return agt_mod.run_agent_query(scoped_req)
 
 
 @app.get("/api/v1/events/stream")

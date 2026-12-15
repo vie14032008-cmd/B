@@ -191,6 +191,8 @@ class BatchListItemDTO(BaseModel):
     semester: str
     lecturer_name: str
     owner_username: str
+    faculty_code: str = "CNTT"
+    department_code: str = "BM_KHDL"
     status: str
     source_filename: str
     student_count: int
@@ -215,11 +217,26 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=3, pattern=r"^[A-Za-z0-9_]+$")
+    password: str = Field(..., min_length=6)
+    full_name: str = Field(..., min_length=1)
+    email: str = ""
+    role: Literal["lecturer", "dept_head", "faculty_admin"] = "lecturer"
+    faculty_code: str = "CNTT"
+    department_code: str = "BM_KHDL"
+
+
 class UserDTO(BaseModel):
     username: str
     full_name: str
-    role: Literal["lecturer", "admin"]
-    allowed_courses: list[str]
+    email: str = ""
+    role: Literal["lecturer", "dept_head", "faculty_admin", "qa_admin", "admin"] = "lecturer"
+    faculty_code: str = "CNTT"
+    faculty_name: str = "Khoa Công nghệ Thông tin"
+    department_code: str = "BM_KHDL"
+    department_name: str = "Bộ môn Khoa học dữ liệu & AI"
+    allowed_courses: list[str] = Field(default_factory=list)
 
 
 class LoginResponse(BaseModel):
@@ -232,6 +249,10 @@ class AgentAskRequest(BaseModel):
     batch_id: Optional[int] = None
     course_code: Optional[str] = None
     question: str = Field(..., min_length=1)
+    user_role: str = "lecturer"
+    username: str = ""
+    department_code: str = ""
+    faculty_code: str = ""
 
 
 class AgentToolTrace(BaseModel):

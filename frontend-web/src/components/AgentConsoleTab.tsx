@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Badge,
   Box,
@@ -6,12 +6,15 @@ import {
   Card,
   Divider,
   Input,
+  SectionHelper,
   Text,
+  TextButton,
 } from "@wix/design-system";
 import { AIChatbot, Send, Sparkles } from "@wix/wix-ui-icons-common";
-import type { AgentToolTrace, BatchDetailDTO } from "../types/qt06";
+import type { AgentToolTrace, AuthUser, BatchDetailDTO } from "../types/qt06";
 
 interface AgentConsoleTabProps {
+  user: AuthUser;
   activeBatch: BatchDetailDTO | null;
   busy: boolean;
   onAskAgent: (question: string) => Promise<{
@@ -27,27 +30,103 @@ interface ChatMessage {
   traces?: AgentToolTrace[];
 }
 
-const QUICK_AUDIT_CHIPS = [
-  "Kiểm tra lỗi đảo công thức COS321 tại ô L10 và danh sách SV vắng 'V'",
-  "Giải thích chênh lệch làm tròn giữa BM05a và TongHop_CLO ở CMP6086",
-  "Phân tích cách tách điểm Bài 1..4 (2/3/2/3) của COS120 theo Khung đề 2026",
-  "Kiểm tra điều kiện Chốt bảng điểm (Finalize) cho Batch hiện tại",
-];
+const TOOL_LABELS_VI: Record<string, string> = {
+  inspect_course_rules: "Tra cứu quy tắc & công thức học phần",
+  audit_formula_anomalies: "Kiểm toán công thức & bất thường Excel",
+  trace_student_clo: "Truy vết điểm CLO từng sinh viên",
+  explain_discrepancy: "Giải thích chênh lệch App vs Excel",
+  verify_qt06_readiness: "Kiểm tra điều kiện Chốt hồ sơ QT06",
+  draft_improvement_report: "Soạn báo cáo Phân tích & Cải tiến QT06",
+  summarize_scope_governance: "Tổng hợp tiến độ & điểm nghẽn theo phạm vi",
+};
+
+function renderFormattedText(content: string): React.ReactNode {
+  const lines = content.split("\n");
+  return lines.map((line, lineIdx) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    return (
+      <React.Fragment key={lineIdx}>
+        {parts.map((part, pIdx) => {
+          if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+            return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
+          }
+          return <React.Fragment key={pIdx}>{part}</React.Fragment>;
+        })}
+        {lineIdx < lines.length - 1 ? <br /> : null}
+      </React.Fragment>
+    );
+  });
+}
 
 export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
+  user,
   activeBatch,
   busy,
   onAskAgent,
 }) => {
   const [input, setInput] = useState("");
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Xin chào! Tôi là Trợ lý Kiểm toán AI QT06 (5 công cụ: inspect_course_rules, audit_formula_anomalies, trace_student_clo, explain_discrepancy, verify_qt06_readiness). Hãy chọn 1 câu hỏi gợi ý bên dưới hoặc nhập câu hỏi của bạn.",
+        "Xin chào! Tôi là Trợ lý Học vụ & Kiểm toán AI QT06 của HUTECH. Tôi hoạt động hoàn toàn theo phạm vi dữ liệu được phân quyền và luôn đối chiếu trực tiếp từ động cơ tính Decimal để bảo đảm độ chính xác tuyệt đối.",
     },
   ]);
+
+  const roleCapability = useMemo(() => {
+    if (user.role === "dept_head") {
+      return {
+        title: `Phạm vi Trưởng Bộ môn (${user.department_name || user.department_code || "Bộ môn"})`,
+        summary:
+          "AI hỗ trợ tổng hợp tiến độ nộp hồ sơ của giảng viên trong bộ môn, phát hiện học phần có CLO < 70%, rà soát lỗi công thức bất thường và soạn nhận xét cải tiến Sổ theo dõi.",
+        prompts: [
+          "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
+          "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
+          "Kiểm toán công thức bất thường",
+          "Kiểm tra điều kiện chốt nộp Khoa",
+        ],
+      };
+    }
+    if (user.role === "faculty_admin") {
+      return {
+        title: `Phạm vi Ban Chủ nhiệm Khoa (${user.faculty_name || user.faculty_code || "Khoa"})`,
+        summary:
+          "AI hỗ trợ giám sát toàn bộ các lớp thuộc Khoa, thống kê tỷ lệ hoàn tất (Finalized), chỉ ra các lớp có chênh lệch mở hoặc CLO dưới ngưỡng 70% để chỉ đạo khắc phục kịp thời.",
+        prompts: [
+          "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
+          "Kiểm tra điều kiện chốt nộp Khoa",
+          "Kiểm toán công thức bất thường",
+          "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
+        ],
+      };
+    }
+    if (user.role === "admin" || user.role === "qa_admin") {
+      return {
+        title: "Phạm vi Phòng ĐBCL Toàn trường HUTECH (DKC)",
+        summary:
+          "AI hỗ trợ kiểm định chất lượng liên Khoa, tổng hợp trạng thái hồ sơ QT06 toàn trường, kiểm toán tính nhất quán công thức Excel và kiểm tra chuẩn trước khi lưu trữ AUN-QA.",
+        prompts: [
+          "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
+          "Kiểm toán công thức bất thường",
+          "Kiểm tra điều kiện chốt nộp Khoa",
+          "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
+        ],
+      };
+    }
+    return {
+      title: `Phạm vi Giảng viên (${user.full_name})`,
+      summary:
+        "AI hỗ trợ bạn kiểm toán công thức bảng điểm cá nhân, truy vết điểm từng sinh viên, giải thích chênh lệch làm tròn App vs Excel, kiểm tra điều kiện Chốt (Finalize) và soạn đoạn Phân tích & Giải pháp cải tiến QT06.",
+      prompts: [
+        "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
+        "Kiểm toán công thức bất thường",
+        "Giải thích chênh lệch làm tròn App vs Excel trong lớp hiện tại",
+        "Kiểm tra điều kiện chốt nộp Khoa",
+      ],
+    };
+  }, [user]);
 
   const sendQuestion = async (q: string) => {
     const trimmed = q.trim();
@@ -69,32 +148,44 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
     setMessages((prev) => [...prev, botMsg]);
   };
 
+  const toggleTrace = (msgId: string) => {
+    setExpandedTraces((prev) => ({
+      ...prev,
+      [msgId]: !prev[msgId],
+    }));
+  };
+
   return (
     <Box direction="vertical" gap="SP4" className="qt06-responsive-container">
+      {/* Role Capability Overview */}
+      <SectionHelper skin="standard" title={roleCapability.title} fullWidth>
+        <Text size="small">{roleCapability.summary}</Text>
+      </SectionHelper>
+
       <Card>
         <Card.Header
-          title="Trợ lý AI Kiểm toán QT06 (Agent Console)"
+          title="Trợ lý AI Kiểm toán & Soạn thảo QT06"
           subtitle={
             activeBatch
-              ? `Đang gắn ngữ cảnh: ${activeBatch.course_code} · Lớp ${activeBatch.class_code} (Batch #${activeBatch.id})`
-              : "Chưa chọn Batch — hỏi đáp theo quy tắc chung 4 học phần"
+              ? `Ngữ cảnh lớp đang mở: ${activeBatch.course_code} · Lớp ${activeBatch.class_code} (${activeBatch.student_count} SV)`
+              : "Chưa chọn lớp cụ thể — có thể hỏi tổng hợp theo phạm vi quản lý hoặc quy tắc học phần"
           }
           suffix={
             <Badge skin="premium" uppercase={false}>
-              5 Deterministic Audit Tools
+              Kiểm toán Xác định · Zero-Hallucination
             </Badge>
           }
         />
         <Card.Divider />
         <Card.Content>
           <Box direction="vertical" gap="SP3">
-            {/* Quick audit chips */}
+            {/* Role-specific quick prompts */}
             <Box direction="vertical" gap="SP1">
               <Text size="tiny" secondary>
-                Gợi ý kiểm toán nhanh (Quick Audit Chips):
+                Tác vụ gợi ý cho vai trò của bạn:
               </Text>
               <Box direction="horizontal" gap="SP1" flexWrap="wrap">
-                {QUICK_AUDIT_CHIPS.map((chip) => (
+                {roleCapability.prompts.map((chip) => (
                   <Button
                     key={chip}
                     size="tiny"
@@ -113,68 +204,76 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
 
             {/* Chat feed */}
             <Box direction="vertical" gap="SP2" className="qt06-chat-scroll" padding="SP1">
-              {messages.map((m) => (
-                <Box
-                  key={m.id}
-                  padding="SP3"
-                  borderRadius="8px"
-                  backgroundColor={m.role === "user" ? "B50" : "D70"}
-                  direction="vertical"
-                  gap="SP2"
-                >
-                  <Box direction="horizontal" gap="SP1" verticalAlign="middle">
-                    {m.role === "assistant" && <AIChatbot />}
-                    <Badge
-                      size="tiny"
-                      skin={m.role === "user" ? "standard" : "neutralSuccess"}
-                      uppercase={false}
-                    >
-                      {m.role === "user" ? "Giảng viên" : "QT06 AI Auditor"}
-                    </Badge>
-                  </Box>
-                  <Text size="small">{m.content}</Text>
-
-                  {m.traces && m.traces.length > 0 && (
-                    <Box direction="vertical" gap="SP1" paddingTop="SP1">
-                      <Text size="tiny" weight="bold" secondary>
-                        Tool Traces ({m.traces.length}):
-                      </Text>
-                      {m.traces.map((t, idx) => (
-                        <Box
-                          key={idx}
-                          padding="SP2"
-                          backgroundColor="D80"
-                          borderRadius="6px"
-                          direction="vertical"
-                          gap="SP1"
-                        >
-                          <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
-                            <Badge size="tiny" skin="neutralStandard" uppercase={false}>
-                              {t.tool}
-                            </Badge>
-                            <Text size="tiny" secondary>
-                              args: <code>{JSON.stringify(t.arguments)}</code>
-                            </Text>
-                          </Box>
-                          <Text size="tiny">{t.result_summary}</Text>
-                        </Box>
-                      ))}
+              {messages.map((m) => {
+                const isExpanded = Boolean(expandedTraces[m.id]);
+                return (
+                  <Box
+                    key={m.id}
+                    padding="SP3"
+                    borderRadius="8px"
+                    backgroundColor={m.role === "user" ? "B50" : "D70"}
+                    direction="vertical"
+                    gap="SP2"
+                  >
+                    <Box direction="horizontal" gap="SP1" verticalAlign="middle">
+                      {m.role === "assistant" && <AIChatbot />}
+                      <Badge
+                        size="tiny"
+                        skin={m.role === "user" ? "standard" : "neutralSuccess"}
+                        uppercase={false}
+                      >
+                        {m.role === "user" ? user.full_name : "Trợ lý AI QT06"}
+                      </Badge>
                     </Box>
-                  )}
-                </Box>
-              ))}
+                    <Text size="small">{renderFormattedText(m.content)}</Text>
+
+                    {m.traces && m.traces.length > 0 && (
+                      <Box direction="vertical" gap="SP1">
+                        <TextButton
+                          size="tiny"
+                          onClick={() => toggleTrace(m.id)}
+                        >
+                          {isExpanded
+                            ? `Ẩn nhật ký kiểm toán (${m.traces.length} bước)`
+                            : `Xem nhật ký kiểm toán (${m.traces.length} bước)`}
+                        </TextButton>
+
+                        {isExpanded && (
+                          <Box direction="vertical" gap="SP1" paddingTop="SP1">
+                            {m.traces.map((t, idx) => (
+                              <Box
+                                key={idx}
+                                padding="SP2"
+                                backgroundColor="D80"
+                                borderRadius="6px"
+                                direction="vertical"
+                                gap="SP1"
+                              >
+                                <Badge size="tiny" skin="neutralStandard" uppercase={false}>
+                                  {TOOL_LABELS_VI[t.tool] ?? t.tool}
+                                </Badge>
+                                <Text size="tiny">{t.result_summary}</Text>
+                              </Box>
+                            ))}
+                          </Box>
+                        )}
+                      </Box>
+                    )}
+                  </Box>
+                );
+              })}
             </Box>
 
             {/* Input bar */}
-            <Box direction="horizontal" gap="SP2" verticalAlign="middle">
-              <Box flexGrow={1}>
+            <div className="qt06-agent-input-bar">
+              <div className="qt06-agent-input-grow">
                 <Input
-                  placeholder="Nhập câu hỏi kiểm toán công thức, truy vết MSSV hoặc quy tắc QT06..."
+                  placeholder="Nhập câu hỏi kiểm toán, soạn nhận xét cải tiến hoặc tổng hợp tiến độ..."
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onEnterPressed={() => void sendQuestion(input)}
                 />
-              </Box>
+              </div>
               <Button
                 prefixIcon={<Send />}
                 disabled={busy || !input.trim()}
@@ -182,7 +281,7 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
               >
                 Gửi
               </Button>
-            </Box>
+            </div>
           </Box>
         </Card.Content>
       </Card>

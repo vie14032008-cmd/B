@@ -6,7 +6,15 @@ import type {
   CourseCode,
   CourseInferResponse,
   CoursePreset,
+  OrgFaculty,
+  RegisterPayload,
 } from "../types/qt06";
+import {
+  HUTECH_MAJORS,
+  HUTECH_SUBJECTS,
+  type HutechMajor,
+  type HutechSubject,
+} from "../data/hutechCatalogData";
 
 function normalizeCoursePreset(raw: Record<string, unknown>): CoursePreset {
   const code = String(raw.code ?? raw.course_code ?? "CUSTOM").toUpperCase();
@@ -78,7 +86,6 @@ function toBackendCoursePreset(preset: CoursePreset): Record<string, unknown> {
   };
 }
 import {
-  OFFLINE_BATCH_LIST,
   OFFLINE_BATCH_MAP,
   OFFLINE_COURSES,
   buildOfflineAgentResponse,
@@ -95,18 +102,197 @@ export interface ApiResult<T> {
   metric: ApiMetric;
 }
 
-const DEFAULT_GATEWAY = "http://127.0.0.1:8000";
+const DEFAULT_GATEWAY = import.meta.env.VITE_API_URL ?? "";
+const TOKEN_STORAGE_KEY = "qt06_auth_token";
+const USER_STORAGE_KEY = "qt06_auth_user";
+
+export const OFFLINE_ORG_UNITS: OrgFaculty[] = [
+  {
+    code: "CNTT",
+    name: "Khoa Công nghệ Thông tin",
+    departments: [
+      { code: "BM_KHDL", name: "Bộ môn Khoa học dữ liệu & AI" },
+      { code: "BM_KHMT", name: "Bộ môn Khoa học máy tính" },
+      { code: "BM_CNPM", name: "Bộ môn Công nghệ phần mềm" },
+      { code: "BM_ATTT", name: "Bộ môn An toàn thông tin" },
+    ],
+  },
+  {
+    code: "KTQT",
+    name: "Khoa Kinh tế - Quản trị",
+    departments: [
+      { code: "BM_QTKD", name: "Bộ môn Quản trị kinh doanh" },
+      { code: "BM_TCNH", name: "Bộ môn Tài chính - Ngân hàng" },
+    ],
+  },
+  {
+    code: "KTXD",
+    name: "Viện Kỹ thuật - Xây dựng",
+    departments: [
+      { code: "BM_OTO", name: "Bộ môn Công nghệ Ô tô & Cơ khí" },
+      { code: "BM_DDT", name: "Bộ môn Điện - Điện tử - Tự động hóa" },
+    ],
+  },
+  {
+    code: "LUAT",
+    name: "Khoa Luật",
+    departments: [{ code: "BM_LUAT", name: "Bộ môn Luật & Luật kinh tế" }],
+  },
+];
+
+const OFFLINE_SEEDED_USERS: Record<string, AuthSession["user"]> = {
+  gv_cmp6086: {
+    username: "gv_cmp6086",
+    full_name: "Giảng viên KHDL (CMP6086)",
+    email: "gv_cmp6086@hutech.edu.vn",
+    role: "lecturer",
+    faculty_code: "CNTT",
+    faculty_name: "Khoa Công nghệ Thông tin",
+    department_code: "BM_KHDL",
+    department_name: "Bộ môn Khoa học dữ liệu & AI",
+    allowed_courses: ["CMP6086"],
+  },
+  gv_cmp1048: {
+    username: "gv_cmp1048",
+    full_name: "Giảng viên KHDL (CMP1048)",
+    email: "gv_cmp1048@hutech.edu.vn",
+    role: "lecturer",
+    faculty_code: "CNTT",
+    faculty_name: "Khoa Công nghệ Thông tin",
+    department_code: "BM_KHDL",
+    department_name: "Bộ môn Khoa học dữ liệu & AI",
+    allowed_courses: ["CMP1048"],
+  },
+  gv_cos120: {
+    username: "gv_cos120",
+    full_name: "Giảng viên KHMT (COS120/COS321)",
+    email: "gv_cos120@hutech.edu.vn",
+    role: "lecturer",
+    faculty_code: "CNTT",
+    faculty_name: "Khoa Công nghệ Thông tin",
+    department_code: "BM_KHMT",
+    department_name: "Bộ môn Khoa học máy tính",
+    allowed_courses: ["COS120", "COS321"],
+  },
+  tbm_khdl: {
+    username: "tbm_khdl",
+    full_name: "Trưởng Bộ môn KHDL & AI",
+    email: "tbm_khdl@hutech.edu.vn",
+    role: "dept_head",
+    faculty_code: "CNTT",
+    faculty_name: "Khoa Công nghệ Thông tin",
+    department_code: "BM_KHDL",
+    department_name: "Bộ môn Khoa học dữ liệu & AI",
+    allowed_courses: ["CMP6086", "CMP1048"],
+  },
+  tbm_khmt: {
+    username: "tbm_khmt",
+    full_name: "Trưởng Bộ môn Khoa học máy tính",
+    email: "tbm_khmt@hutech.edu.vn",
+    role: "dept_head",
+    faculty_code: "CNTT",
+    faculty_name: "Khoa Công nghệ Thông tin",
+    department_code: "BM_KHMT",
+    department_name: "Bộ môn Khoa học máy tính",
+    allowed_courses: ["COS120", "COS321"],
+  },
+  khoa_cntt: {
+    username: "khoa_cntt",
+    full_name: "Ban Chủ nhiệm Khoa CNTT",
+    email: "khoa_cntt@hutech.edu.vn",
+    role: "faculty_admin",
+    faculty_code: "CNTT",
+    faculty_name: "Khoa Công nghệ Thông tin",
+    department_code: "ALL",
+    department_name: "Toàn Khoa CNTT",
+    allowed_courses: ["CMP6086", "CMP1048", "COS120", "COS321"],
+  },
+  admin: {
+    username: "admin",
+    full_name: "Phòng Đảm bảo Chất lượng HUTECH",
+    email: "dbcl@hutech.edu.vn",
+    role: "admin",
+    faculty_code: "HUTECH",
+    faculty_name: "Toàn trường HUTECH (DKC)",
+    department_code: "ALL",
+    department_name: "Phòng ĐBCL & Khảo thí",
+    allowed_courses: ["CMP6086", "CMP1048", "COS120", "COS321"],
+  },
+};
 
 export class Qt06ApiClient {
   private baseUrl: string;
   private token: string | null = null;
+  private currentUser: AuthSession["user"] | null = null;
   private offlineBatches: Map<string, BatchDetailDTO> = new Map();
+  private offlineUsers: Map<string, AuthSession["user"]> = new Map(
+    Object.entries(OFFLINE_SEEDED_USERS)
+  );
 
   constructor(baseUrl = DEFAULT_GATEWAY) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     for (const b of Object.values(OFFLINE_BATCH_MAP)) {
-      this.offlineBatches.set(String(b.id), structuredClone(b));
+      const copy = structuredClone(b);
+      copy.faculty_code = copy.faculty_code ?? "CNTT";
+      copy.department_code =
+        copy.course_code === "COS120" || copy.course_code === "COS321"
+          ? "BM_KHMT"
+          : "BM_KHDL";
+      if (copy.course_code === "COS321") {
+        copy.owner_username = "gv_cos120";
+      } else if (copy.course_code === "CMP1048") {
+        copy.owner_username = "gv_cmp1048";
+      }
+      this.offlineBatches.set(String(copy.id), copy);
     }
+    if (typeof window !== "undefined") {
+      try {
+        const savedToken = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+        const savedUser = window.sessionStorage.getItem(USER_STORAGE_KEY);
+        if (savedToken && savedUser) {
+          this.token = savedToken;
+          this.currentUser = JSON.parse(savedUser) as AuthSession["user"];
+        }
+      } catch {
+        this.token = null;
+        this.currentUser = null;
+      }
+    }
+  }
+
+  getStoredSession(): AuthSession | null {
+    if (this.token && this.currentUser) {
+      return {
+        access_token: this.token,
+        token_type: "bearer",
+        user: this.currentUser,
+      };
+    }
+    return null;
+  }
+
+  private persistSession(session: AuthSession | null) {
+    this.token = session?.access_token ?? null;
+    this.currentUser = session?.user ?? null;
+    if (typeof window === "undefined") return;
+    try {
+      if (session) {
+        window.sessionStorage.setItem(TOKEN_STORAGE_KEY, session.access_token);
+        window.sessionStorage.setItem(
+          USER_STORAGE_KEY,
+          JSON.stringify(session.user)
+        );
+      } else {
+        window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        window.sessionStorage.removeItem(USER_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  logout() {
+    this.persistSession(null);
   }
 
   setBaseUrl(url: string) {
@@ -171,30 +357,122 @@ export class Qt06ApiClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
-      this.token = res.json.access_token;
+      this.persistSession(res.json);
       return { data: res.json, metric: res.metric };
-    } catch {
-      const role = username === "admin" ? "admin" : "lecturer";
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403")) {
+        throw err;
+      }
+      const seeded = this.offlineUsers.get(username);
+      const userObj: AuthSession["user"] = seeded ?? {
+        username,
+        full_name: `Giảng viên (${username})`,
+        email: `${username}@hutech.edu.vn`,
+        role: "lecturer",
+        faculty_code: "CNTT",
+        faculty_name: "Khoa Công nghệ Thông tin",
+        department_code: "BM_KHDL",
+        department_name: "Bộ môn Khoa học dữ liệu & AI",
+        allowed_courses: [],
+      };
       const session: AuthSession = {
         access_token: `offline-demo-${username}`,
         token_type: "bearer",
-        user: {
-          username,
-          full_name:
-            username === "admin"
-              ? "Quản trị viên ĐBCL"
-              : `Giảng viên (${username})`,
-          role,
-          allowed_courses:
-            username === "admin"
-              ? ["CMP6086", "CMP1048", "COS120", "COS321"]
-              : [username.replace("gv_", "").toUpperCase()],
-        },
+        user: userObj,
       };
-      this.token = session.access_token;
+      this.persistSession(session);
       return {
         data: session,
         metric: { processTimeMs: 1.2, roundTripMs: 2, offline: true },
+      };
+    }
+  }
+
+  async register(payload: RegisterPayload): Promise<ApiResult<AuthSession>> {
+    try {
+      const res = await this.request<AuthSession>("/api/v1/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      this.persistSession(res.json);
+      return { data: res.json, metric: res.metric };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.startsWith("HTTP 4")) {
+        throw err;
+      }
+      const faculty =
+        OFFLINE_ORG_UNITS.find((f) => f.code === payload.faculty_code) ??
+        OFFLINE_ORG_UNITS[0];
+      const dept =
+        faculty.departments.find((d) => d.code === payload.department_code) ??
+        faculty.departments[0];
+      const newUser: AuthSession["user"] = {
+        username: payload.username,
+        full_name: payload.full_name,
+        email: payload.email || `${payload.username}@hutech.edu.vn`,
+        role: payload.role,
+        faculty_code: faculty.code,
+        faculty_name: faculty.name,
+        department_code:
+          payload.role === "faculty_admin" ? "ALL" : dept.code,
+        department_name:
+          payload.role === "faculty_admin" ? `Toàn ${faculty.name}` : dept.name,
+        allowed_courses: [],
+      };
+      this.offlineUsers.set(payload.username, newUser);
+      const session: AuthSession = {
+        access_token: `offline-demo-${payload.username}`,
+        token_type: "bearer",
+        user: newUser,
+      };
+      this.persistSession(session);
+      return {
+        data: session,
+        metric: { processTimeMs: 1.5, roundTripMs: 3, offline: true },
+      };
+    }
+  }
+
+  async getOrgUnits(): Promise<ApiResult<OrgFaculty[]>> {
+    try {
+      const res = await this.request<
+        | Array<Record<string, unknown>>
+        | {
+            faculties?: Array<Record<string, unknown>>;
+            org_units?: Array<Record<string, unknown>>;
+          }
+      >("/api/v1/auth/org-units");
+      const rawList = Array.isArray(res.json)
+        ? res.json
+        : res.json.faculties ?? res.json.org_units ?? [];
+      const normalized: OrgFaculty[] = rawList
+        .map((f) => {
+          const code = String(f.code ?? f.faculty_code ?? "").trim();
+          const name = String(f.name ?? f.faculty_name ?? code).trim();
+          const rawDepts = Array.isArray(f.departments)
+            ? (f.departments as Array<Record<string, unknown>>)
+            : [];
+          const departments = rawDepts
+            .map((d) => {
+              const dCode = String(d.code ?? d.department_code ?? "").trim();
+              const dName = String(d.name ?? d.department_name ?? dCode).trim();
+              return { code: dCode, name: dName };
+            })
+            .filter((d) => d.code.length > 0);
+          return { code, name, departments };
+        })
+        .filter((f) => f.code.length > 0);
+      return {
+        data: normalized.length > 0 ? normalized : OFFLINE_ORG_UNITS,
+        metric: res.metric,
+      };
+    } catch {
+      return {
+        data: OFFLINE_ORG_UNITS,
+        metric: { processTimeMs: 0.4, roundTripMs: 1, offline: true },
       };
     }
   }
@@ -280,7 +558,21 @@ export class Qt06ApiClient {
       const list = Array.isArray(res.json) ? res.json : res.json.batches ?? [];
       return { data: list, metric: res.metric };
     } catch {
-      const list: BatchListItemDTO[] = Array.from(this.offlineBatches.values()).map((b) => ({
+      const u = this.currentUser;
+      const allBatches = Array.from(this.offlineBatches.values());
+      const scoped = u
+        ? allBatches.filter((b) => {
+            if (u.role === "admin" || u.role === "qa_admin") return true;
+            if (u.role === "faculty_admin") {
+              return (b.faculty_code ?? "CNTT") === (u.faculty_code ?? "CNTT");
+            }
+            if (u.role === "dept_head") {
+              return (b.department_code ?? "BM_KHDL") === (u.department_code ?? "BM_KHDL");
+            }
+            return b.owner_username === u.username;
+          })
+        : [];
+      const list: BatchListItemDTO[] = scoped.map((b) => ({
         id: b.id,
         course_code: b.course_code,
         course_name: b.course_name,
@@ -290,6 +582,8 @@ export class Qt06ApiClient {
         semester: b.semester,
         lecturer_name: b.lecturer_name,
         owner_username: b.owner_username,
+        faculty_code: b.faculty_code,
+        department_code: b.department_code,
         status: b.status,
         source_filename: b.source_filename,
         student_count: b.students.length,
@@ -299,7 +593,7 @@ export class Qt06ApiClient {
         updated_at: b.updated_at,
       }));
       return {
-        data: list.length ? list : OFFLINE_BATCH_LIST,
+        data: list,
         metric: { processTimeMs: 1.0, roundTripMs: 2, offline: true },
       };
     }
@@ -352,6 +646,10 @@ export class Qt06ApiClient {
       const snap = structuredClone(OFFLINE_BATCH_MAP[code]);
       snap.id = Date.now();
       snap.class_code = classCode || snap.class_code;
+      snap.owner_username = this.currentUser?.username ?? snap.owner_username;
+      snap.lecturer_name = this.currentUser?.full_name ?? snap.lecturer_name;
+      snap.faculty_code = this.currentUser?.faculty_code ?? "CNTT";
+      snap.department_code = this.currentUser?.department_code ?? "BM_KHDL";
       snap.source_filename = `${file.name} (Offline Preview)`;
       snap.warnings = [
         `API Gateway chưa phản hồi (${err instanceof Error ? err.message : "offline"}). Hiển thị bản xem trước chuẩn hóa cho ${code}.`,
@@ -547,6 +845,90 @@ export class Qt06ApiClient {
       return {
         data: buildOfflineAgentResponse(question, activeBatch ?? null),
         metric: { processTimeMs: 2.0, roundTripMs: 3, offline: true },
+      };
+    }
+  }
+
+  async getCatalogMajors(params?: {
+    q?: string;
+    cluster?: string;
+    faculty?: string;
+  }): Promise<ApiResult<HutechMajor[]>> {
+    const qs = new URLSearchParams();
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    if (params?.cluster?.trim()) qs.set("cluster", params.cluster.trim());
+    if (params?.faculty?.trim()) qs.set("faculty", params.faculty.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    try {
+      const res = await this.request<
+        HutechMajor[] | { majors?: HutechMajor[]; items?: HutechMajor[] }
+      >(`/api/v1/catalog/majors${suffix}`);
+      const list = Array.isArray(res.json)
+        ? res.json
+        : res.json.majors ?? res.json.items ?? HUTECH_MAJORS;
+      return { data: list, metric: res.metric };
+    } catch {
+      const q = (params?.q ?? "").trim().toLowerCase();
+      const cluster = (params?.cluster ?? "").trim().toLowerCase();
+      const faculty = (params?.faculty ?? "").trim().toLowerCase();
+      const filtered = HUTECH_MAJORS.filter((m) => {
+        if (cluster && m.cluster.toLowerCase() !== cluster) return false;
+        if (faculty && !m.faculty.toLowerCase().includes(faculty)) return false;
+        if (
+          q &&
+          !m.code.toLowerCase().includes(q) &&
+          !m.name.toLowerCase().includes(q) &&
+          !m.faculty.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      return {
+        data: filtered,
+        metric: { processTimeMs: 0.4, roundTripMs: 1, offline: true },
+      };
+    }
+  }
+
+  async getCatalogSubjects(params?: {
+    q?: string;
+    prefix?: string;
+    major_code?: string;
+  }): Promise<ApiResult<HutechSubject[]>> {
+    const qs = new URLSearchParams();
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    if (params?.prefix?.trim()) qs.set("prefix", params.prefix.trim());
+    if (params?.major_code?.trim()) qs.set("major_code", params.major_code.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    try {
+      const res = await this.request<
+        HutechSubject[] | { subjects?: HutechSubject[]; items?: HutechSubject[] }
+      >(`/api/v1/catalog/subjects${suffix}`);
+      const list = Array.isArray(res.json)
+        ? res.json
+        : res.json.subjects ?? res.json.items ?? HUTECH_SUBJECTS;
+      return { data: list, metric: res.metric };
+    } catch {
+      const q = (params?.q ?? "").trim().toLowerCase();
+      const prefix = (params?.prefix ?? "").trim().toUpperCase();
+      const majorCode = (params?.major_code ?? "").trim();
+      const filtered = HUTECH_SUBJECTS.filter((s) => {
+        if (prefix && s.prefix.toUpperCase() !== prefix) return false;
+        if (majorCode && !s.major_codes.includes(majorCode)) return false;
+        if (
+          q &&
+          !s.code.toLowerCase().includes(q) &&
+          !s.name.toLowerCase().includes(q) &&
+          !s.prefix.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      return {
+        data: filtered,
+        metric: { processTimeMs: 0.4, roundTripMs: 1, offline: true },
       };
     }
   }

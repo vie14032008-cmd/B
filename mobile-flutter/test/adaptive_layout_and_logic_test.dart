@@ -7,7 +7,9 @@ import 'package:http/testing.dart';
 
 import 'package:qt06_clo_mobile/data/repositories/batch_repository.dart';
 import 'package:qt06_clo_mobile/data/services/api_gateway_service.dart';
+import 'package:qt06_clo_mobile/data/services/hutech_catalog_data.dart';
 import 'package:qt06_clo_mobile/data/services/offline_demo_service.dart';
+import 'package:qt06_clo_mobile/domain/models/auth_user.dart';
 import 'package:qt06_clo_mobile/domain/models/batch_detail.dart';
 import 'package:qt06_clo_mobile/domain/models/course_config.dart';
 import 'package:qt06_clo_mobile/main.dart';
@@ -435,4 +437,237 @@ void main() {
       expect((clos[0] as Map<String, dynamic>)['description'], 'CLO 1 outcome');
     },
   );
+
+  group('HUTECH Branding & DKC Catalog', () {
+    test('HutechCatalogData aligns 59 majors, 16 prefixes, and 28 canonical subjects', () {
+      expect(HutechCatalogData.majors.length, 59);
+      expect(HutechCatalogData.prefixes.length, 16);
+      expect(HutechCatalogData.subjects.length, 28);
+      final codes = HutechCatalogData.subjects.map((s) => s.code).toSet();
+      expect(
+        codes.containsAll({
+          'CMP6086',
+          'CMP1048',
+          'COS120',
+          'COS321',
+          'INT1408',
+          'INT1420',
+          'MKT102',
+          'ACC101',
+          'MEC201',
+          'ELC201',
+        }),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'Official HUTECH logo Image renders on Compact & Expanded with zero overflow and Danh mục DKC searches 7480201 / 7460108',
+      (tester) async {
+        final repo = BatchRepository(apiGateway: ApiGatewayService());
+        addTearDown(repo.dispose);
+
+        // Compact 360x800 check
+        tester.view.physicalSize = const Size(360 * 3.0, 800 * 3.0);
+        tester.view.devicePixelRatio = 3.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(Qt06CloApp(repository: repo));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('scaffold_hutech_logo')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_hutech_logo')), findsOneWidget);
+
+        // Navigate to 4th destination: Danh mục DKC
+        await tester.tap(find.text('Danh mục DKC'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('catalog_hutech_logo')), findsOneWidget);
+
+        // Search 7480201 -> Công nghệ thông tin
+        await tester.enterText(
+          find.byKey(const Key('catalog_search_input')),
+          '7480201',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Công nghệ thông tin'), findsOneWidget);
+
+        // Search 7460108 -> Khoa học dữ liệu
+        await tester.enterText(
+          find.byKey(const Key('catalog_search_input')),
+          '7460108',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Khoa học dữ liệu'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Official HUTECH logo renders on Expanded (1200x900) NavigationRail + Dashboard with zero overflow',
+      (tester) async {
+        final repo = BatchRepository(apiGateway: ApiGatewayService());
+        addTearDown(repo.dispose);
+
+        tester.view.physicalSize = const Size(1200 * 2.0, 900 * 2.0);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(Qt06CloApp(repository: repo));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('scaffold_hutech_logo')), findsOneWidget);
+        expect(find.byKey(const Key('rail_hutech_logo')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_hutech_logo')), findsOneWidget);
+
+        await tester.tap(find.text('Danh mục DKC'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('catalog_hutech_logo')), findsOneWidget);
+      },
+    );
+  });
+
+  group('HUTECH Auth, 4-Tier Role Isolation & Role-Aware AI', () {
+    test('Strict 4-tier role isolation across lecturer, dept_head, faculty_admin, and newly registered lecturer', () async {
+      final repo = BatchRepository(apiGateway: ApiGatewayService());
+      addTearDown(repo.dispose);
+
+      // Default faculty_admin (khoa_cntt) sees all 4 CNTT batches
+      expect(repo.cachedBatches.length, 4);
+
+      // Lecturer gv_cmp6086 sees ONLY CMP6086
+      await repo.login(username: 'gv_cmp6086', password: 'demo1234');
+      expect(repo.cachedBatches.map((b) => b.courseCode).toList(), ['CMP6086']);
+
+      // Lecturer gv_cos120 sees ONLY COS120 & COS321
+      await repo.login(username: 'gv_cos120', password: 'demo1234');
+      expect(
+        repo.cachedBatches.map((b) => b.courseCode).toSet(),
+        {'COS120', 'COS321'},
+      );
+
+      // Dept Head tbm_khdl sees BM_KHDL (CMP6086 + CMP1048)
+      await repo.login(username: 'tbm_khdl', password: 'demo1234');
+      expect(
+        repo.cachedBatches.map((b) => b.courseCode).toSet(),
+        {'CMP6086', 'CMP1048'},
+      );
+
+      // Newly registered lecturer starts with 0 batches (strict personal isolation)
+      await repo.register(
+        username: 'gv_new_a',
+        password: 'password123',
+        fullName: 'ThS. Nguyễn Văn A',
+        email: 'anv@hutech.edu.vn',
+        role: UserRole.lecturer,
+        facultyCode: 'CNTT',
+        departmentCode: 'BM_KHDL',
+      );
+      expect(repo.currentUser?.username, 'gv_new_a');
+      expect(repo.cachedBatches, isEmpty);
+
+      // Duplicate username rejected
+      await expectLater(
+        () => repo.register(
+          username: 'gv_new_a',
+          password: 'password123',
+          fullName: 'Duplicate',
+          role: UserRole.lecturer,
+          facultyCode: 'CNTT',
+          departmentCode: 'BM_KHDL',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    testWidgets(
+      'Clean Dashboard UI hides developer gateway bar, supports AuthSheet registration & role-aware AI with collapsed traces',
+      (tester) async {
+        final repo = BatchRepository(apiGateway: ApiGatewayService());
+        addTearDown(repo.dispose);
+
+        tester.view.physicalSize = const Size(390 * 2.0, 844 * 2.0);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(Qt06CloApp(repository: repo));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        // Developer gateway card is NOT on main Dashboard
+        expect(find.text('API Gateway Base URL'), findsNothing);
+        expect(find.byKey(const Key('gateway_settings_button')), findsOneWidget);
+        expect(find.byKey(const Key('open_auth_sheet_button')), findsOneWidget);
+
+        // Open AuthSheet and register a brand-new lecturer -> sees 0 batches empty state
+        await tester.tap(find.byKey(const Key('open_auth_sheet_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Đăng ký mới'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('auth_fullname_input')),
+          'ThS. Trần Thị Mới',
+        );
+        await tester.enterText(
+          find.byKey(const Key('auth_username_input')),
+          'gv_moi_2026',
+        );
+        await tester.enterText(
+          find.byKey(const Key('auth_password_input')),
+          'secret123',
+        );
+        await tester.ensureVisible(find.byKey(const Key('auth_submit_button')));
+        await tester.tap(find.byKey(const Key('auth_submit_button')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('ThS. Trần Thị Mới'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('empty_batches_card')),
+          200,
+        );
+        expect(find.byKey(const Key('empty_batches_card')), findsOneWidget);
+
+        // Switch to AI Auditor tab and verify role header, improvement draft, governance summary & collapsed traces
+        await tester.tap(find.text('AI Auditor'));
+        await tester.pumpAndSettle();
+
+        // Collapsed traces by default
+        expect(find.text('qt06_auditor_ready'), findsNothing);
+        expect(find.text('Nhật ký kiểm toán (1 bước)'), findsOneWidget);
+
+        // Trigger improvement report draft prompt
+        await tester.tap(find.text('Soạn nhận xét & giải pháp cải tiến QT06'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.textContaining('Phân tích kết quả & Giải pháp cải tiến QT06'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(
+          find.textContaining('Phân tích kết quả & Giải pháp cải tiến QT06'),
+          findsOneWidget,
+        );
+
+        // Trigger governance summary prompt (respects 0 batches for gv_moi_2026)
+        await tester.tap(find.text('Tổng hợp tiến độ & CLO < 70%'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.textContaining('0 lớp học phần'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(
+          find.textContaining('0 lớp học phần'),
+          findsOneWidget,
+        );
+      },
+    );
+  });
 }

@@ -21,10 +21,8 @@ import type { TableColumn } from "@wix/design-system";
 import {
   Checklist,
   Document,
-  LockLocked,
   Sparkles,
   UploadExport,
-  UserChecked,
 } from "@wix/wix-ui-icons-common";
 import type {
   AuthUser,
@@ -36,14 +34,13 @@ import type {
 } from "../types/qt06";
 
 interface WorkspaceTabProps {
-  user: AuthUser | null;
+  user: AuthUser;
   courses: CoursePreset[];
   selectedCourseCode: CourseCode;
   onSelectCourse: (code: CourseCode) => void;
   batches: BatchListItemDTO[];
   activeBatch: BatchDetailDTO | null;
   busy: boolean;
-  onLogin: (username: string, password: string) => Promise<void>;
   onUploadFile: (file: File, courseCode: string, classCode: string) => Promise<void>;
   onInferCourse: (
     file: File,
@@ -58,18 +55,6 @@ interface WorkspaceTabProps {
   onTriggerDemo: (courseCode: CourseCode) => Promise<void>;
   onOpenBatch: (batchId: number | string) => Promise<void>;
 }
-
-const DEMO_ACCOUNTS: Array<{
-  username: string;
-  password: string;
-  label: string;
-  scope: string;
-}> = [
-  { username: "gv_cmp6086", password: "demo1234", label: "gv_cmp6086", scope: "CMP6086" },
-  { username: "gv_cmp1048", password: "demo1234", label: "gv_cmp1048", scope: "CMP1048" },
-  { username: "gv_cos120", password: "demo1234", label: "gv_cos120", scope: "COS120" },
-  { username: "admin", password: "admin1234", label: "admin (ĐBCL)", scope: "Tất cả" },
-];
 
 const DEMO_TRIGGERS: Array<{
   code: CourseCode;
@@ -110,15 +95,12 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
   batches,
   activeBatch,
   busy,
-  onLogin,
   onUploadFile,
   onInferCourse,
   onUploadWithPreset,
   onTriggerDemo,
   onOpenBatch,
 }) => {
-  const [username, setUsername] = useState("gv_cmp6086");
-  const [password, setPassword] = useState("demo1234");
   const [classCode, setClassCode] = useState("26DKHA1");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [inferWizard, setInferWizard] = useState<{
@@ -126,6 +108,49 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
     inferResult: CourseInferResponse;
     draft: CoursePreset;
   } | null>(null);
+
+  const isManagerRole =
+    user.role === "dept_head" ||
+    user.role === "faculty_admin" ||
+    user.role === "qa_admin" ||
+    user.role === "admin";
+
+  const visibleDemoTriggers = useMemo(() => {
+    if (
+      user.role === "faculty_admin" ||
+      user.role === "qa_admin" ||
+      user.role === "admin"
+    ) {
+      return DEMO_TRIGGERS;
+    }
+    const allowed = new Set((user.allowed_courses ?? []).map((c) => c.toUpperCase()));
+    return DEMO_TRIGGERS.filter((d) => allowed.has(d.code.toUpperCase()));
+  }, [user]);
+
+  const scopeInfo = useMemo(() => {
+    if (user.role === "dept_head") {
+      return {
+        badge: "Trưởng Bộ môn",
+        text: `Phạm vi Bộ môn (${user.department_name || user.department_code || "Bộ môn"}) — Xem & rà soát các lớp của giảng viên thuộc bộ môn.`,
+      };
+    }
+    if (user.role === "faculty_admin") {
+      return {
+        badge: "Ban Chủ nhiệm Khoa",
+        text: `Phạm vi Khoa (${user.faculty_name || user.faculty_code || "Khoa"}) — Tổng hợp & giám sát hồ sơ QT06 toàn Khoa.`,
+      };
+    }
+    if (user.role === "admin" || user.role === "qa_admin") {
+      return {
+        badge: "Phòng ĐBCL Trường",
+        text: "Phạm vi Phòng ĐBCL Toàn trường HUTECH (DKC) — Kiểm định chất lượng liên Khoa.",
+      };
+    }
+    return {
+      badge: "Giảng viên",
+      text: `Không gian cá nhân — Chỉ hiển thị các lớp học phần và lịch sử nhập điểm của riêng bạn (${user.full_name}).`,
+    };
+  }, [user]);
 
   const selectedCourse = useMemo(
     () =>
@@ -158,7 +183,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
   const batchColumns: TableColumn<BatchListItemDTO>[] = [
     {
       title: "Batch",
-      width: "90px",
+      width: "68px",
       render: (row) => (
         <Text size="small" weight="bold">
           #{row.id}
@@ -167,9 +192,10 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
     },
     {
       title: "Học phần / Lớp",
+      width: isManagerRole ? "24%" : "34%",
       render: (row) => (
-        <Box direction="vertical">
-          <Text size="small" weight="bold">
+        <Box direction="vertical" minWidth={0}>
+          <Text size="small" weight="bold" ellipsis>
             {row.course_code} · {row.class_code}
           </Text>
           <Text size="tiny" secondary ellipsis>
@@ -178,14 +204,34 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
         </Box>
       ),
     },
+    ...(isManagerRole
+      ? [
+          {
+            title: "Người phụ trách",
+            width: "150px",
+            render: (row: BatchListItemDTO) => (
+              <Box direction="vertical" minWidth={0}>
+                <Text size="small" ellipsis>
+                  {row.owner_username}
+                </Text>
+                {row.department_code && (
+                  <Text size="tiny" secondary ellipsis>
+                    {row.department_code}
+                  </Text>
+                )}
+              </Box>
+            ),
+          } satisfies TableColumn<BatchListItemDTO>,
+        ]
+      : []),
     {
       title: "Sĩ số",
-      width: "80px",
+      width: "68px",
       render: (row) => <Text size="small">{row.student_count}</Text>,
     },
     {
       title: "Chênh lệch / Bất thường",
-      width: "160px",
+      width: "152px",
       render: (row) => (
         <Box direction="horizontal" gap="SP1" flexWrap="wrap">
           <Badge
@@ -205,7 +251,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
     },
     {
       title: "Trạng thái",
-      width: "120px",
+      width: "104px",
       render: (row) => (
         <Badge
           size="small"
@@ -218,7 +264,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
     },
     {
       title: "Thao tác",
-      width: "150px",
+      width: "148px",
       align: "end",
       render: (row) => (
         <Button
@@ -271,89 +317,31 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
 
   return (
     <Box direction="vertical" gap="SP4" className="qt06-responsive-container">
-      {/* Auth & Demo Role Bar */}
-      <Card>
-        <Card.Header
-          title="Xác thực & Phân quyền Giảng viên (RBAC NFR01)"
-          subtitle="Đăng nhập nhanh theo tài khoản giảng viên phụ trách học phần hoặc Admin ĐBCL"
-          suffix={
-            user ? (
-              <Badge skin="success" uppercase={false}>
-                Đang đăng nhập: {user.username} ({user.role})
+      {/* Role Scope & Governance Banner */}
+      <SectionHelper
+        skin="standard"
+        title={`Phạm vi dữ liệu & Quản trị — ${scopeInfo.badge}`}
+        fullWidth
+      >
+        <Box direction="vertical" gap="SP1">
+          <Text size="small">{scopeInfo.text}</Text>
+          <Box direction="horizontal" gap="SP1" flexWrap="wrap">
+            {user.faculty_name && (
+              <Badge size="small" skin="neutralStandard" uppercase={false}>
+                {user.faculty_name}
               </Badge>
-            ) : (
-              <Badge skin="warning" uppercase={false}>
-                Chưa đăng nhập
+            )}
+            {user.department_name && (
+              <Badge size="small" skin="neutral" uppercase={false}>
+                {user.department_name}
               </Badge>
-            )
-          }
-        />
-        <Card.Divider />
-        <Card.Content>
-          <Box direction="vertical" gap="SP3">
-            <Box direction="horizontal" gap="SP2" flexWrap="wrap" verticalAlign="bottom">
-              <Box width="180px">
-                <FormField label="Tài khoản">
-                  <Input
-                    size="small"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    prefix={<UserChecked />}
-                  />
-                </FormField>
-              </Box>
-              <Box width="160px">
-                <FormField label="Mật khẩu">
-                  <Input
-                    size="small"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    prefix={<LockLocked />}
-                  />
-                </FormField>
-              </Box>
-              <Button
-                size="small"
-                disabled={busy}
-                onClick={() => onLogin(username, password)}
-              >
-                Đăng nhập
-              </Button>
-              <Divider direction="vertical" />
-              <Box direction="horizontal" gap="SP1" flexWrap="wrap" verticalAlign="middle">
-                <Text size="tiny" secondary>
-                  Đăng nhập nhanh:
-                </Text>
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <Button
-                    key={acc.username}
-                    size="tiny"
-                    priority={user?.username === acc.username ? "primary" : "secondary"}
-                    disabled={busy}
-                    onClick={() => {
-                      setUsername(acc.username);
-                      setPassword(acc.password);
-                      void onLogin(acc.username, acc.password);
-                    }}
-                  >
-                    {acc.label} ({acc.scope})
-                  </Button>
-                ))}
-              </Box>
-            </Box>
-            {user && (
-              <Text size="tiny" secondary>
-                Quyền truy cập học phần của <strong>{user.full_name}</strong>:{" "}
-                {user.allowed_courses.join(", ")}
-              </Text>
             )}
           </Box>
-        </Card.Content>
-      </Card>
+        </Box>
+      </SectionHelper>
 
       {/* Course Selector + Upload + 4 Demo Triggers */}
-      <Box className="qt06-grid-2col">
+      <div className="qt06-grid-2col">
         <Card>
           <Card.Header
             title="Cấu hình Học phần & Công thức QT06"
@@ -494,44 +482,60 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
               )}
 
               <Divider />
-              <Text size="small" weight="bold">
-                Kích hoạt nhanh 4 Bộ dữ liệu Thực tế (One-Click Real Dataset Triggers)
-              </Text>
-              <Box className="qt06-grid-2col">
-                {DEMO_TRIGGERS.map((d) => (
-                  <Box
-                    key={d.code}
-                    padding="SP2"
-                    backgroundColor="D70"
-                    borderRadius="8px"
-                    direction="vertical"
-                    gap="SP1"
-                  >
-                    <Text size="small" weight="bold">
-                      {d.title}
-                    </Text>
-                    <Text size="tiny" secondary>
-                      {d.subtitle}
-                    </Text>
-                    <Button
-                      size="tiny"
-                      priority="secondary"
-                      prefixIcon={<Sparkles />}
-                      disabled={busy}
-                      onClick={() => {
-                        onSelectCourse(d.code);
-                        void onTriggerDemo(d.code);
-                      }}
-                    >
-                      Chạy {d.code}
-                    </Button>
-                  </Box>
-                ))}
-              </Box>
+              {visibleDemoTriggers.length > 0 ? (
+                <>
+                  <Text size="small" weight="bold">
+                    Kích hoạt nhanh Bộ dữ liệu Thực tế trong phạm vi của bạn
+                  </Text>
+                  <div className="qt06-grid-2col">
+                    {visibleDemoTriggers.map((d) => (
+                      <Box
+                        key={d.code}
+                        padding="SP2"
+                        backgroundColor="D70"
+                        borderRadius="8px"
+                        direction="vertical"
+                        gap="SP1"
+                      >
+                        <Text size="small" weight="bold">
+                          {d.title}
+                        </Text>
+                        <Text size="tiny" secondary>
+                          {d.subtitle}
+                        </Text>
+                        <Button
+                          size="tiny"
+                          priority="secondary"
+                          prefixIcon={<Sparkles />}
+                          disabled={busy}
+                          onClick={() => {
+                            onSelectCourse(d.code);
+                            void onTriggerDemo(d.code);
+                          }}
+                        >
+                          Chạy {d.code}
+                        </Button>
+                      </Box>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <SectionHelper
+                  skin="standard"
+                  title="Chế độ Zero-Template Upload & Auto-Infer Wizard"
+                  fullWidth
+                >
+                  Tài khoản giảng viên mới đăng ký có toàn quyền tải lên tệp bảng điểm{" "}
+                  <code>.xlsx</code> hoặc trọn gói <code>.zip</code> của bất kỳ học phần nào.
+                  Chọn <strong>Tự động nhận diện (AUTO)</strong> hoặc{" "}
+                  <strong>Phân tích cấu trúc trước (Wizard)</strong> ở trên để hệ thống suy luận
+                  cột điểm và CLO ngay lập tức.
+                </SectionHelper>
+              )}
             </Box>
           </Card.Content>
         </Card>
-      </Box>
+      </div>
 
       {/* 4-Source Extraction Preview */}
       {activeBatch && (
@@ -548,7 +552,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
           <Card.Divider />
           <Card.Content>
             {activeBatch.extracted_documents.length > 0 ? (
-              <Box className="qt06-grid-auto">
+              <div className="qt06-grid-auto">
                 {activeBatch.extracted_documents.map((doc, idx) => (
                   <Box
                     key={idx}
@@ -572,7 +576,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                     </Text>
                   </Box>
                 ))}
-              </Box>
+              </div>
             ) : (
               <Text size="small" secondary>
                 Batch được nạp từ tệp bảng điểm đơn lẻ ({activeBatch.source_filename}).
@@ -583,26 +587,42 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
       )}
 
       {/* Batch History Table */}
-      <Card hideOverflow>
-        <Table data={batches} columns={batchColumns}>
-          <TableToolbar>
-            <TableToolbar.ItemGroup position="start">
-              <TableToolbar.Title>
-                <Box direction="horizontal" gap="SP1" verticalAlign="middle">
-                  <Checklist />
-                  <span>Lịch sử các Đợt nhập điểm (Import Batches)</span>
-                </Box>
-              </TableToolbar.Title>
-            </TableToolbar.ItemGroup>
-            <TableToolbar.ItemGroup position="end">
-              <TableToolbar.Label>{batches.length} batch</TableToolbar.Label>
-            </TableToolbar.ItemGroup>
-          </TableToolbar>
-          <div className="qt06-table-scroll">
-            <Table.Content />
-          </div>
-        </Table>
-      </Card>
+      {batches.length === 0 ? (
+        <Card>
+          <Card.Content>
+            <Box direction="vertical" gap="SP2" align="center" padding="SP5">
+              <Text size="medium" weight="bold">
+                Chưa có đợt nhập điểm nào trong phạm vi của bạn
+              </Text>
+              <Text size="small" secondary>
+                Hãy tải lên tệp bảng điểm <code>.xlsx</code> hoặc gói hồ sơ <code>.zip</code> ở
+                khung phía trên (hoặc chọn phân tích bằng Auto-Infer Wizard) để bắt đầu tính CLO.
+              </Text>
+            </Box>
+          </Card.Content>
+        </Card>
+      ) : (
+        <Card hideOverflow>
+          <Table data={batches} columns={batchColumns}>
+            <TableToolbar>
+              <TableToolbar.ItemGroup position="start">
+                <TableToolbar.Title>
+                  <Box direction="horizontal" gap="SP1" verticalAlign="middle">
+                    <Checklist />
+                    <span>Lịch sử Đợt nhập điểm</span>
+                  </Box>
+                </TableToolbar.Title>
+              </TableToolbar.ItemGroup>
+              <TableToolbar.ItemGroup position="end">
+                <TableToolbar.Label>{batches.length} batch</TableToolbar.Label>
+              </TableToolbar.ItemGroup>
+            </TableToolbar>
+            <div className="qt06-table-scroll">
+              <Table.Content />
+            </div>
+          </Table>
+        </Card>
+      )}
 
       {/* Universal Auto-Infer Wizard Modal */}
       <Modal
@@ -615,8 +635,8 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
           <CustomModalLayout
             title={`Universal Auto-Infer Wizard — ${inferWizard.draft.code}`}
             subtitle={`Phát hiện ${inferWizard.inferResult.student_count} sinh viên · Tệp: ${inferWizard.file.name}`}
-            width="840px"
-            maxHeight="85vh"
+            width="min(840px, 94vw)"
+            maxHeight="85dvh"
             showHeaderDivider
             showFooterDivider
             closeButtonProps={{ onClick: () => setInferWizard(null) }}

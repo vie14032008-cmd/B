@@ -118,10 +118,10 @@ def _extract_header_meta(ws, max_rows: int = 8) -> dict[str, str]:
             v = ws.cell(r, c).value
             if not isinstance(v, str):
                 continue
-            m_cls = re.search(r"Lớp:\s*([A-Za-z0-9_-]+)", v)
+            m_cls = re.search(r"Lớp:?\s+([A-Za-z0-9_-]+)", v)
             if m_cls and not meta["class_code"]:
                 meta["class_code"] = m_cls.group(1).strip()
-            m_grp = re.search(r"Nhóm:\s*([A-Za-z0-9_-]+)", v)
+            m_grp = re.search(r"Nhóm:?\s+([A-Za-z0-9_-]+)", v)
             if m_grp:
                 meta["group_code"] = m_grp.group(1).strip()
             m_gv = re.search(r"GV:\s*([^–\n]+)", v)

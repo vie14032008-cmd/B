@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../domain/models/models.dart';
+import '../../core/app_theme.dart';
+import '../auth/auth_sheet.dart';
 import 'dashboard_view_model.dart';
 
-/// Adaptive Dashboard showing Course Selector, Online/Offline Gateway Switch,
-/// Real Dataset Demo Triggers, and Batch History.
-class DashboardView extends StatefulWidget {
+/// Adaptive Dashboard showing HUTECH User & Role Scope Card,
+/// Course Selector, Real Dataset Demo Triggers, and Role-Scoped Batch History.
+class DashboardView extends StatelessWidget {
   const DashboardView({
     super.key,
     required this.viewModel,
@@ -18,33 +20,15 @@ class DashboardView extends StatefulWidget {
   final ValueChanged<BatchDetail> onOpenBatch;
 
   @override
-  State<DashboardView> createState() => _DashboardViewState();
-}
-
-class _DashboardViewState extends State<DashboardView> {
-  late final TextEditingController _urlController;
-
-  @override
-  void initState() {
-    super.initState();
-    _urlController = TextEditingController(text: widget.viewModel.gatewayUrl);
-  }
-
-  @override
-  void dispose() {
-    _urlController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.viewModel,
+      listenable: viewModel,
       builder: (context, _) {
-        final vm = widget.viewModel;
-        final isCompact = widget.sizeClass == WindowSizeClass.compact;
+        final vm = viewModel;
+        final isCompact = sizeClass == WindowSizeClass.compact;
         final cs = Theme.of(context).colorScheme;
         final selectedCourse = vm.selectedCourseConfig;
+        final user = vm.currentUser;
 
         return CustomScrollView(
           slivers: [
@@ -52,24 +36,32 @@ class _DashboardViewState extends State<DashboardView> {
               padding: EdgeInsets.all(isCompact ? 12 : 20),
               sliver: SliverList.list(
                 children: [
-                  _GatewayBannerCard(
-                    viewModel: vm,
-                    urlController: _urlController,
+                  _HutechUserScopeCard(
+                    user: user,
                     isCompact: isCompact,
+                    onOpenAuth: () => AuthSheet.show(
+                      context,
+                      repository: vm.repository,
+                    ),
                   ),
                   if (vm.notice != null) ...[
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: cs.tertiaryContainer,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.info_outline,
-                              size: 18, color: cs.onTertiaryContainer),
+                          Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: cs.onTertiaryContainer,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -84,95 +76,121 @@ class _DashboardViewState extends State<DashboardView> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  Text(
-                    'Chọn Học phần & Snapshot Dữ liệu thật',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: vm.courses.map((course) {
-                      final selected =
-                          course.courseCode == vm.selectedCourseCode;
-                      return ChoiceChip(
-                        key: Key('course_chip_${course.courseCode}'),
-                        label: Text(course.courseCode),
-                        selected: selected,
-                        onSelected: (_) => vm.selectCourse(course.courseCode),
-                      );
-                    }).toList(),
-                  ),
-                  if (selectedCourse != null) ...[
-                    const SizedBox(height: 12),
-                    _CourseRuleCard(
-                      course: selectedCourse,
-                      isLoading: vm.isLoading,
-                      onRunDemo: () async {
-                        final batch =
-                            await vm.triggerDemoBatch(selectedCourse.courseCode);
-                        widget.onOpenBatch(batch);
-                      },
+                  if (user != null) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      'Chọn Học phần & Đánh giá CĐR (QT06)',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
-                  ],
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Danh sách Lô chấm điểm (${vm.batches.length})',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: vm.courses.map((course) {
+                        final selected =
+                            course.courseCode == vm.selectedCourseCode;
+                        return ChoiceChip(
+                          key: Key('course_chip_${course.courseCode}'),
+                          label: Text(course.courseCode),
+                          selected: selected,
+                          onSelected: (_) => vm.selectCourse(course.courseCode),
+                        );
+                      }).toList(),
+                    ),
+                    if (selectedCourse != null) ...[
+                      const SizedBox(height: 12),
+                      _CourseRuleCard(
+                        course: selectedCourse,
+                        isLoading: vm.isLoading,
+                        onRunDemo: () async {
+                          final batch = await vm.triggerDemoBatch(
+                            selectedCourse.courseCode,
+                          );
+                          onOpenBatch(batch);
+                        },
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Lịch sử Lớp học phần (${vm.batches.length})',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (vm.isLoading)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (vm.batches.isEmpty)
+                      Card(
+                        key: const Key('empty_batches_card'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              Icon(Icons.folder_open_rounded, color: cs.primary),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'Chưa có lớp học phần nào trong phạm vi của bạn. Chọn học phần phía trên để bắt đầu đánh giá QT06.',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      if (vm.isLoading)
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
+                  ],
                 ],
               ),
             ),
-            if (isCompact)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                sliver: SliverList.separated(
-                  itemCount: vm.batches.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, idx) => _BatchCard(
-                    batch: vm.batches[idx],
-                    onTap: () => widget.onOpenBatch(vm.batches[idx]),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 440,
-                    mainAxisExtent: 192,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 14,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, idx) => _BatchCard(
+            if (user != null && vm.batches.isNotEmpty)
+              if (isCompact)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  sliver: SliverList.separated(
+                    itemCount: vm.batches.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, idx) => _BatchCard(
                       batch: vm.batches[idx],
-                      onTap: () => widget.onOpenBatch(vm.batches[idx]),
+                      showOwner: user.role != UserRole.lecturer,
+                      onTap: () => onOpenBatch(vm.batches[idx]),
                     ),
-                    childCount: vm.batches.length,
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 440,
+                      mainAxisExtent: 196,
+                      crossAxisSpacing: 14,
+                      mainAxisSpacing: 14,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, idx) => _BatchCard(
+                        batch: vm.batches[idx],
+                        showOwner: user.role != UserRole.lecturer,
+                        onTap: () => onOpenBatch(vm.batches[idx]),
+                      ),
+                      childCount: vm.batches.length,
+                    ),
                   ),
                 ),
-              ),
           ],
         );
       },
@@ -180,92 +198,141 @@ class _DashboardViewState extends State<DashboardView> {
   }
 }
 
-class _GatewayBannerCard extends StatelessWidget {
-  const _GatewayBannerCard({
-    required this.viewModel,
-    required this.urlController,
+class _HutechUserScopeCard extends StatelessWidget {
+  const _HutechUserScopeCard({
+    required this.user,
     required this.isCompact,
+    required this.onOpenAuth,
   });
 
-  final DashboardViewModel viewModel;
-  final TextEditingController urlController;
+  final AuthUser? user;
   final bool isCompact;
+  final VoidCallback onOpenAuth;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final live = viewModel.useLiveGateway;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  live ? Icons.cloud_sync_rounded : Icons.offline_pin_rounded,
-                  color: live ? cs.primary : Colors.green.shade700,
+    return Container(
+      key: const Key('dashboard_hutech_banner'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: const LinearGradient(
+          colors: [Qt06Theme.hutechBlueDark, Qt06Theme.primarySeed],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: const Border(
+          top: BorderSide(color: Qt06Theme.hutechGold, width: 3),
+        ),
+      ),
+      padding: EdgeInsets.all(isCompact ? 12 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        live
-                            ? 'Live API Gateway (GZip + ETag + SSE)'
-                            : 'Offline Snapshot Mode (Tức thì 0ms)',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        live
-                            ? 'Endpoint: ${viewModel.gatewayUrl}'
-                            : '4 học phần thực tế từ data_GV đã sẵn sàng ngoại tuyến',
-                        style: Theme.of(context).textTheme.bodySmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isCompact ? 38 : 46,
+                    maxHeight: isCompact ? 38 : 46,
+                  ),
+                  child: Image.asset(
+                    'assets/images/hutech_logo.png',
+                    key: const Key('dashboard_hutech_logo'),
+                    height: isCompact ? 34 : 42,
+                    fit: BoxFit.contain,
                   ),
                 ),
-                Switch(
-                  key: const Key('gateway_mode_switch'),
-                  value: live,
-                  onChanged: (val) => viewModel.toggleGateway(
-                    val,
-                    customUrl: urlController.text,
-                  ),
-                ),
-              ],
-            ),
-            if (live || !isCompact) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: urlController,
-                      decoration: const InputDecoration(
-                        labelText: 'API Gateway Base URL',
-                        hintText: 'http://10.0.2.2:8000 hoặc http://127.0.0.1:8000',
-                        isDense: true,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user != null
+                          ? user!.fullName
+                          : 'HUTECH (DKC) — Cổng ĐBCL & QT06',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: isCompact ? 14 : 16,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: () => viewModel.toggleGateway(
-                      true,
-                      customUrl: urlController.text,
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Qt06Theme.hutechGold,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            user != null
+                                ? user!.role.displayLabel
+                                : 'Chưa đăng nhập',
+                            style: const TextStyle(
+                              color: Color(0xFF1F1F1F),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        if (user != null)
+                          Text(
+                            '${user!.facultyCode} • ${user!.departmentCode}',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
                     ),
-                    child: const Text('Kết nối'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
-          ],
-        ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            user != null
+                ? user!.scopeExplanation
+                : 'Đăng nhập hoặc đăng ký tài khoản HUTECH để xem & quản lý hồ sơ QT06.',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.92),
+              fontSize: isCompact ? 12 : 12.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.tonalIcon(
+            key: const Key('open_auth_sheet_button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              foregroundColor: Colors.white,
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: onOpenAuth,
+            icon: const Icon(Icons.manage_accounts_outlined, size: 17),
+            label: Text(
+              user != null
+                  ? 'Đổi vai trò / Đăng xuất'
+                  : 'Đăng nhập / Đăng ký HUTECH',
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -350,10 +417,15 @@ class _CourseRuleCard extends StatelessWidget {
 }
 
 class _BatchCard extends StatelessWidget {
-  const _BatchCard({required this.batch, required this.onTap});
+  const _BatchCard({
+    required this.batch,
+    required this.onTap,
+    this.showOwner = false,
+  });
 
   final BatchDetail batch;
   final VoidCallback onTap;
+  final bool showOwner;
 
   @override
   Widget build(BuildContext context) {
@@ -415,7 +487,9 @@ class _BatchCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                batch.sourceFilename,
+                showOwner
+                    ? '${batch.sourceFilename} • GV: ${batch.ownerUsername}'
+                    : batch.sourceFilename,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,
                     ),

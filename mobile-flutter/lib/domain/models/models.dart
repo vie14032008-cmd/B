@@ -1,4 +1,5 @@
 export 'agent_message.dart';
+export 'auth_user.dart';
 export 'batch_detail.dart';
 export 'clo_summary.dart';
 export 'course_config.dart';

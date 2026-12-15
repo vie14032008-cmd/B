@@ -64,6 +64,8 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 semester TEXT NOT NULL DEFAULT '1A',
                 lecturer_name TEXT NOT NULL DEFAULT '',
                 owner_username TEXT NOT NULL DEFAULT 'admin',
+                faculty_code TEXT NOT NULL DEFAULT 'CNTT',
+                department_code TEXT NOT NULL DEFAULT 'BM_KHDL',
                 status TEXT NOT NULL DEFAULT 'calculated',
                 source_filename TEXT NOT NULL DEFAULT '',
                 errors_json TEXT NOT NULL DEFAULT '[]',
@@ -73,6 +75,20 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 summary_json TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS users (
+                username TEXT PRIMARY KEY,
+                email TEXT NOT NULL DEFAULT '',
+                password_hash TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'lecturer',
+                faculty_code TEXT NOT NULL DEFAULT 'CNTT',
+                faculty_name TEXT NOT NULL DEFAULT 'Khoa Công nghệ Thông tin',
+                department_code TEXT NOT NULL DEFAULT 'BM_KHDL',
+                department_name TEXT NOT NULL DEFAULT 'Bộ môn Khoa học dữ liệu & AI',
+                allowed_courses_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS student_scores (
@@ -126,6 +142,13 @@ def init_db(db_path: Optional[Path] = None) -> None:
             """
         )
 
+        # Safe ALTER TABLE migration for existing DBs lacking faculty_code / department_code on batches
+        existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(batches)").fetchall()}
+        if "faculty_code" not in existing_cols:
+            conn.execute("ALTER TABLE batches ADD COLUMN faculty_code TEXT NOT NULL DEFAULT 'CNTT'")
+        if "department_code" not in existing_cols:
+            conn.execute("ALTER TABLE batches ADD COLUMN department_code TEXT NOT NULL DEFAULT 'BM_KHDL'")
+
         now = _now_iso()
         for code, preset in COURSE_PRESETS.items():
             conn.execute(
@@ -140,6 +163,95 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 """,
                 (code, preset.name, preset.version, preset.model_dump_json(), now),
             )
+
+
+def upsert_user(
+    *,
+    username: str,
+    email: str = "",
+    password_hash: str,
+    full_name: str,
+    role: str = "lecturer",
+    faculty_code: str = "CNTT",
+    faculty_name: str = "Khoa Công nghệ Thông tin",
+    department_code: str = "BM_KHDL",
+    department_name: str = "Bộ môn Khoa học dữ liệu & AI",
+    allowed_courses: Optional[list[str]] = None,
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    init_db(db_path)
+    now = _now_iso()
+    uname = username.strip()
+    courses_json = json.dumps(allowed_courses or [], ensure_ascii=False)
+    with get_conn(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO users (
+                username, email, password_hash, full_name, role,
+                faculty_code, faculty_name, department_code, department_name,
+                allowed_courses_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+                email = excluded.email,
+                password_hash = excluded.password_hash,
+                full_name = excluded.full_name,
+                role = excluded.role,
+                faculty_code = excluded.faculty_code,
+                faculty_name = excluded.faculty_name,
+                department_code = excluded.department_code,
+                department_name = excluded.department_name,
+                allowed_courses_json = excluded.allowed_courses_json
+            """,
+            (
+                uname,
+                email.strip(),
+                password_hash,
+                full_name.strip(),
+                role,
+                faculty_code,
+                faculty_name,
+                department_code,
+                department_name,
+                courses_json,
+                now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (uname,)).fetchone()
+        return _row_to_user_dict(row)
+
+
+def _row_to_user_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "username": row["username"],
+        "email": row["email"],
+        "password_hash": row["password_hash"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "faculty_code": row["faculty_code"],
+        "faculty_name": row["faculty_name"],
+        "department_code": row["department_code"],
+        "department_name": row["department_name"],
+        "allowed_courses": json.loads(row["allowed_courses_json"] or "[]"),
+        "created_at": row["created_at"],
+    }
+
+
+def get_user_by_username(
+    username: str,
+    *,
+    db_path: Optional[Path] = None,
+) -> Optional[dict[str, Any]]:
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
+        return _row_to_user_dict(row) if row is not None else None
+
+
+def list_users(*, db_path: Optional[Path] = None) -> list[dict[str, Any]]:
+    init_db(db_path)
+    with get_conn(db_path) as conn:
+        rows = conn.execute("SELECT * FROM users ORDER BY created_at ASC, username ASC").fetchall()
+        return [_row_to_user_dict(r) for r in rows]
 
 
 def upsert_course_preset(
@@ -306,6 +418,8 @@ def create_batch(
     semester: str,
     lecturer_name: str,
     owner_username: str,
+    faculty_code: str = "CNTT",
+    department_code: str = "BM_KHDL",
     status: str,
     source_filename: str,
     errors: list[str],
@@ -323,10 +437,11 @@ def create_batch(
             """
             INSERT INTO batches (
                 course_code, class_code, group_code, academic_year, semester,
-                lecturer_name, owner_username, status, source_filename,
+                lecturer_name, owner_username, faculty_code, department_code,
+                status, source_filename,
                 errors_json, warnings_json, anomalies_json, extracted_docs_json,
                 summary_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 course_code,
@@ -336,6 +451,8 @@ def create_batch(
                 semester,
                 lecturer_name,
                 owner_username,
+                faculty_code,
+                department_code,
                 status,
                 source_filename,
                 json.dumps(errors, ensure_ascii=False),
@@ -393,6 +510,9 @@ def create_batch(
 def list_batches(
     *,
     allowed_courses: Optional[list[str]] = None,
+    owner_username: Optional[str] = None,
+    department_code: Optional[str] = None,
+    faculty_code: Optional[str] = None,
     db_path: Optional[Path] = None,
 ) -> list[dict[str, Any]]:
     init_db(db_path)
@@ -404,13 +524,25 @@ def list_batches(
             FROM batches b
             JOIN courses c ON c.code = b.course_code
         """
+        clauses: list[str] = []
         params: list[Any] = []
         if allowed_courses is not None:
             if not allowed_courses:
                 return []
             placeholders = ",".join("?" for _ in allowed_courses)
-            query += f" WHERE b.course_code IN ({placeholders})"
+            clauses.append(f"b.course_code IN ({placeholders})")
             params.extend(allowed_courses)
+        if owner_username is not None:
+            clauses.append("b.owner_username = ?")
+            params.append(owner_username)
+        if department_code is not None:
+            clauses.append("b.department_code = ?")
+            params.append(department_code)
+        if faculty_code is not None:
+            clauses.append("b.faculty_code = ?")
+            params.append(faculty_code)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY b.id DESC"
         rows = conn.execute(query, params).fetchall()
         out: list[dict[str, Any]] = []
@@ -427,6 +559,8 @@ def list_batches(
                     "semester": r["semester"],
                     "lecturer_name": r["lecturer_name"],
                     "owner_username": r["owner_username"],
+                    "faculty_code": r["faculty_code"],
+                    "department_code": r["department_code"],
                     "status": r["status"],
                     "source_filename": r["source_filename"],
                     "student_count": r["student_count"],
@@ -534,6 +668,8 @@ def get_batch_detail(
             "semester": b["semester"],
             "lecturer_name": b["lecturer_name"],
             "owner_username": b["owner_username"],
+            "faculty_code": b["faculty_code"],
+            "department_code": b["department_code"],
             "status": b["status"],
             "source_filename": b["source_filename"],
             "student_count": int(all_count_row["cnt"] or 0),

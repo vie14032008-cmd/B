@@ -25,6 +25,9 @@ class BatchDetail {
     this.etag,
     this.isFromOfflineSnapshot = false,
     this.updatedAtLabel = '',
+    this.ownerUsername = 'gv_cmp6086',
+    this.departmentCode = 'BM_KHDL',
+    this.facultyCode = 'CNTT',
   });
 
   final String batchId;
@@ -44,6 +47,9 @@ class BatchDetail {
   final String? etag;
   final bool isFromOfflineSnapshot;
   final String updatedAtLabel;
+  final String ownerUsername;
+  final String departmentCode;
+  final String facultyCode;
 
   bool get isFinalized => status == 'finalized';
 
@@ -57,6 +63,9 @@ class BatchDetail {
     String? etag,
     bool? isFromOfflineSnapshot,
     String? updatedAtLabel,
+    String? ownerUsername,
+    String? departmentCode,
+    String? facultyCode,
   }) {
     return BatchDetail(
       batchId: batchId,
@@ -77,6 +86,9 @@ class BatchDetail {
       isFromOfflineSnapshot:
           isFromOfflineSnapshot ?? this.isFromOfflineSnapshot,
       updatedAtLabel: updatedAtLabel ?? this.updatedAtLabel,
+      ownerUsername: ownerUsername ?? this.ownerUsername,
+      departmentCode: departmentCode ?? this.departmentCode,
+      facultyCode: facultyCode ?? this.facultyCode,
     );
   }
 
@@ -159,6 +171,9 @@ class BatchDetail {
       etag: etag,
       isFromOfflineSnapshot: false,
       updatedAtLabel: json['updated_at']?.toString() ?? 'Live API',
+      ownerUsername: json['owner_username']?.toString() ?? 'gv_cmp6086',
+      departmentCode: json['department_code']?.toString() ?? 'BM_KHDL',
+      facultyCode: json['faculty_code']?.toString() ?? 'CNTT',
     );
   }
 }

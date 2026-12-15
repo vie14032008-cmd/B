@@ -390,35 +390,37 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       )}
 
       {/* KPI StatisticsWidget */}
-      <Card>
-        <StatisticsWidget
-          items={[
-            {
-              value: String(batch.summary.total_students),
-              description: "Tổng sinh viên",
-              descriptionInfo: `Vắng (V): ${batch.summary.absent_count} SV`,
-            },
-            {
-              value: batch.summary.average_score.toFixed(2),
-              description: "Điểm TB Học phần",
-              descriptionInfo: "Tính theo Decimal ROUND_HALF_UP",
-            },
-            {
-              value: `${cloPassCount}/${cloList.length}`,
-              description: "CLO đạt ngưỡng ≥70%",
-              descriptionInfo: "Tỷ lệ SV đạt ≥60% điểm tối đa từng CLO",
-            },
-            {
-              value: String(batch.summary.discrepancy_count),
-              description: "Sinh viên chênh lệch",
-              descriptionInfo: "Khác biệt giữa điểm App tính và giá trị Excel",
-            },
-          ]}
-        />
+      <Card hideOverflow>
+        <div className="qt06-table-scroll">
+          <StatisticsWidget
+            items={[
+              {
+                value: String(batch.summary.total_students),
+                description: "Tổng sinh viên",
+                descriptionInfo: `Vắng (V): ${batch.summary.absent_count} SV`,
+              },
+              {
+                value: batch.summary.average_score.toFixed(2),
+                description: "Điểm TB Học phần",
+                descriptionInfo: "Tính theo Decimal ROUND_HALF_UP",
+              },
+              {
+                value: `${cloPassCount}/${cloList.length}`,
+                description: "CLO đạt ngưỡng ≥70%",
+                descriptionInfo: "Tỷ lệ SV đạt ≥60% điểm tối đa từng CLO",
+              },
+              {
+                value: String(batch.summary.discrepancy_count),
+                description: "Sinh viên chênh lệch",
+                descriptionInfo: "Khác biệt giữa điểm App tính và giá trị Excel",
+              },
+            ]}
+          />
+        </div>
       </Card>
 
       {/* CLO Achievement Bars + Grade Distribution */}
-      <Box className="qt06-grid-2col">
+      <div className="qt06-grid-2col">
         <Card>
           <Card.Header
             title="Mức độ Đạt Chuẩn Đầu Ra (CLO Attainment vs Ngưỡng 70%)"
@@ -497,7 +499,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             </Box>
           </Card.Content>
         </Card>
-      </Box>
+      </div>
 
       {/* Student Score Table + Filter + Source Cell Traceability */}
       <Card hideOverflow>
@@ -505,37 +507,44 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           <TableToolbar>
             <TableToolbar.ItemGroup position="start">
               <TableToolbar.Title>
-                Bảng điểm &amp; Đối soát Sinh viên ({filteredStudents.length}/{batch.students.length})
+                Bảng điểm &amp; Đối soát ({filteredStudents.length}/{batch.students.length})
               </TableToolbar.Title>
             </TableToolbar.ItemGroup>
-            <TableToolbar.ItemGroup position="end">
-              <TableToolbar.Item>
-                <SegmentedToggle
-                  size="small"
-                  selected={filterMode}
-                  onClick={(_, val) => setFilterMode(val as "all" | "discrepancy")}
-                >
-                  <SegmentedToggle.Button value="all">
-                    Tất cả ({batch.students.length})
-                  </SegmentedToggle.Button>
-                  <SegmentedToggle.Button value="discrepancy">
-                    Chênh lệch ({batch.students.filter((s) => s.has_discrepancy).length})
-                  </SegmentedToggle.Button>
-                </SegmentedToggle>
-              </TableToolbar.Item>
-              <TableToolbar.Item>
-                <Box width="220px">
-                  <Search
-                    size="small"
-                    placeholder="Tìm MSSV hoặc họ tên..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onClear={() => setSearchQuery("")}
-                  />
-                </Box>
-              </TableToolbar.Item>
-            </TableToolbar.ItemGroup>
           </TableToolbar>
+          <Box
+            padding="SP2 SP3"
+            direction="horizontal"
+            gap="SP2"
+            flexWrap="wrap"
+            align="space-between"
+            verticalAlign="middle"
+          >
+            <Box direction="horizontal" gap="SP1" flexWrap="wrap">
+              <Button
+                size="small"
+                priority={filterMode === "all" ? "primary" : "secondary"}
+                onClick={() => setFilterMode("all")}
+              >
+                Tất cả ({batch.students.length})
+              </Button>
+              <Button
+                size="small"
+                priority={filterMode === "discrepancy" ? "primary" : "secondary"}
+                onClick={() => setFilterMode("discrepancy")}
+              >
+                Chênh lệch ({batch.students.filter((s) => s.has_discrepancy).length})
+              </Button>
+            </Box>
+            <Box width="100%" maxWidth="280px" minWidth="180px">
+              <Search
+                size="small"
+                placeholder="Tìm MSSV hoặc họ tên..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onClear={() => setSearchQuery("")}
+              />
+            </Box>
+          </Box>
           <div className="qt06-table-scroll">
             <Table.Content />
           </div>

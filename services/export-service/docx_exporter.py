@@ -3,23 +3,54 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 from typing import Any
 
 import docx
+from docx.enum.section import WD_ORIENT
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Cm, Inches, Pt, RGBColor
 
 from pdf_exporter import render_clo_chart_png
 from services.shared.course_presets import resolve_course_preset
 
 
-def _configure_doc_style(doc: docx.Document) -> None:
+def _configure_doc_style(
+    doc: docx.Document,
+    *,
+    landscape: bool = False,
+    header_code: str | None = None,
+) -> None:
     normal = doc.styles["Normal"]
     normal.font.name = "Times New Roman"
     normal.font.size = Pt(10.5)
     normal._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
+    for sec in doc.sections:
+        if landscape:
+            sec.orientation = WD_ORIENT.LANDSCAPE
+            sec.page_width = Cm(29.7)
+            sec.page_height = Cm(21.0)
+            sec.top_margin = Cm(1.5)
+            sec.bottom_margin = Cm(1.5)
+            sec.left_margin = Cm(1.8)
+            sec.right_margin = Cm(1.8)
+        else:
+            sec.orientation = WD_ORIENT.PORTRAIT
+            sec.page_width = Cm(21.0)
+            sec.page_height = Cm(29.7)
+            sec.top_margin = Cm(1.5)
+            sec.bottom_margin = Cm(1.5)
+            sec.left_margin = Cm(1.5)
+            sec.right_margin = Cm(1.5)
+        if header_code:
+            p_hdr = sec.header.paragraphs[0]
+            p_hdr.alignment = 2
+            r_hdr = p_hdr.add_run(header_code)
+            r_hdr.font.name = "Times New Roman"
+            r_hdr.font.size = Pt(9.5)
+            r_hdr.italic = True
 
 
 def _shade_cell(cell, hex_color: str) -> None:
@@ -37,6 +68,7 @@ def _style_header_row(row, headers: list[str], fill_hex: str = "1F4E79", font_pt
         p.alignment = 1
         run = p.add_run(text)
         run.bold = True
+        run.font.name = "Times New Roman"
         run.font.size = Pt(font_pt)
         run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
         _shade_cell(cell, fill_hex)
@@ -48,6 +80,7 @@ def _set_cell_text(cell, text: str, *, bold: bool = False, size_pt: float = 9.0,
     p.alignment = align
     run = p.add_run(text)
     run.bold = bold
+    run.font.name = "Times New Roman"
     run.font.size = Pt(size_pt)
 
 
@@ -87,12 +120,24 @@ def _append_detailed_rubric_table(doc: docx.Document, criteria: list[Any], comp:
         _set_cell_text(row[7], "….", align=1, size_pt=8.5)
 
 
+def _add_hutech_header(doc: docx.Document) -> None:
+    """Insert centered official HUTECH institutional logo at the top of DOCX deliverables."""
+    logo_path = Path(__file__).resolve().parents[1] / "shared" / "assets" / "hutech_logo.png"
+    if logo_path.exists():
+        p_logo = doc.add_paragraph()
+        p_logo.alignment = 1
+        p_logo.paragraph_format.space_before = Pt(0)
+        p_logo.paragraph_format.space_after = Pt(4)
+        p_logo.add_run().add_picture(str(logo_path), width=Inches(1.9))
+
+
 def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
     """Generate full Golden 4-section Sổ theo dõi kiểm tra đánh giá (.docx) with embedded Hình 1 CLO chart."""
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     students = batch.get("students", [])
     doc = docx.Document()
-    _configure_doc_style(doc)
+    _configure_doc_style(doc, landscape=True, header_code="BM03a/QT08/ĐT")
+    _add_hutech_header(doc)
 
     h = doc.add_heading("SỔ THEO DÕI KIỂM TRA ĐÁNH GIÁ", level=1)
     h.alignment = 1
@@ -229,7 +274,8 @@ def export_rubric_docx(batch: dict[str, Any]) -> bytes:
     """Generate full Golden 3-section, >=3-table Rubric đánh giá học phần (.docx)."""
     preset = resolve_course_preset(batch["course_code"], batch.get("course_preset"))
     doc = docx.Document()
-    _configure_doc_style(doc)
+    _configure_doc_style(doc, landscape=False)
+    _add_hutech_header(doc)
 
     h = doc.add_heading("RUBRIC ĐÁNH GIÁ HỌC PHẦN", level=1)
     h.alignment = 1

@@ -205,3 +205,38 @@ Upgraded `services/export-service` ([excel_exporter.py](file:///D:/1.Cong_Viec/t
 - **Django (`manage.py test outcomes -v 2`)**: `Ran 7 tests in 41.697s — OK`
 - **Web WDS (`npx tsc --noEmit && npm run build`)**: Exit code `0`, `7173 modules transformed` in `11.36s`
 - **Flutter (`flutter analyze` + `flutter test`)**: `No issues found! (ran in 4.8s)`, `10 / 10` passed (`00:02 +10: All tests passed!`)
+
+---
+
+## HUTECH University Portal (DKC), 4-Tier RBAC Isolation, Live Browser QA & 4-Course Golden Line-by-Line + Template Format Audit (2026-12-15)
+
+### 1. Automated Cross-Stack Test Suites (Post-Final-Edit)
+- **Microservices Pytest (`tests/`)**: **`17 passed, 1 warning in 25.68s`** (added `tests/test_hutech_catalog_and_branding.py` and `tests/test_auth_isolation_and_ai_roles.py` verifying 59 MOET majors / 16 prefixes / 28 canonical subjects, official HUTECH logo in DOCX & PDF, ZIP Vietnamese NFC decoding, persistent SQLite PBKDF2 registration, strict 4-tier `lecturer`/`dept_head`/`faculty_admin`/`admin` isolation, and role-aware AI tools).
+- **Django Core (`Project/manage.py test outcomes -v 2`)**: **`Ran 7 tests in 38.167s — OK`** (`System check identified no issues (0 silenced)`).
+- **Web WDS (`frontend-web/`: `npx tsc --noEmit && npm run build`)**: Exit code `0`, `7175 modules transformed` in `8.73s` (`dist/assets/index-CMl0DgqX.css` `1,237.52 kB`, `dist/assets/index-DSSUz1EL.js` `818.46 kB`). Confirmed `TelemetryBar` removed from `App.tsx`, `@wix/design-system/styles.global.css` imported strictly once (`main.tsx`).
+- **Flutter Mobile (`mobile-flutter/`)**: `flutter analyze` → **`No issues found! (3.1s)`**; `flutter test` → **`15 / 15 passed`** (`00:03 +15: All tests passed!`).
+- **Cross-Stack HUTECH Catalog Parity**: **`0` diffs** across `services/shared/hutech_catalog.py`, `frontend-web/src/data/hutechCatalogData.ts`, `mobile-flutter/lib/data/services/hutech_catalog_data.dart`, and `docs/HUTECH_Majors_and_Courses_Catalog.md` (`59` MOET 7-digit majors, `16` course prefixes, `28` canonical subjects).
+
+### 2. Live Browser Visual & Functional QA (`http://127.0.0.1:4173/` → `/api` Proxy → `:8000`)
+- **Console errors**: **`0`** across all Desktop (`1440×900`) and Mobile (`390×844`) checks; **`0`** functional HTTP `>= 400` errors.
+- **Production Auth Gate & Self-Service Registration**:
+  - Official HUTECH logo (`343×119` PNG) rendered cleanly (`naturalWidth > 0`); **0** developer/debug bars (`TelemetryBar`, `Gateway: http://`, raw JSON `Sự kiện:`).
+  - `Khoa / Viện` & `Bộ môn` dropdowns populated with official Vietnamese names (`Khoa Công nghệ Thông tin (CNTT)`, `Bộ môn Khoa học dữ liệu & AI`, `0` `undefined`).
+  - Self-service registered `gv_qa_v3` persisted with `faculty_code="CNTT"`, `department_code="BM_KHDL"`, landing in a clean `0`-batch personal workspace.
+- **4-Tier Isolation & Clean UTF-8 ZIP Extraction**:
+  - `gv_cmp6086` ran `Input_CMP6086.zip` → all 4 source documents rendered in clean Vietnamese NFC (`[CMP6086] Rubric HP Nhập môn ngành KHDL.pdf`, `[CMP6086] Đề cương HP Nhập môn ngành KHDL.pdf`, `0` mojibake).
+  - `gv_cos120` saw `0` batches (`[]`); `tbm_khdl` saw `gv_cmp6086`'s Batch `#1` with **`Người phụ trách`** column (`0px` overlap, `0px` Desktop horizontal scroll).
+- **Role-Aware Trợ lý AI QT06**:
+  - Full-width chat input (`741.26px` at `1440px`), formatted Vietnamese response with **0** raw `**` markers and **0** raw JSON `args:` visible by default (collapsed behind `"Xem nhật ký kiểm toán"`).
+- **Mobile `390×844` Responsive Audit**:
+  - AuthGate, Tab 1, Tab 2, Tab 5 measured **`0px` horizontal wheel shift** and **0 right-edge clipping**.
+
+### 3. 4-Course Input → Output Cell-by-Cell & Template Visual Format Audit
+All 4 real lecturer datasets in `D:\1.Cong_Viec\thi\Gotalent\data_GV` were uploaded via `POST /api/v1/batches/upload` (`course_code=AUTO`), exported via `GET /api/v1/batches/{id}/export/zip`, unpacked to `outputs_verified/`, and audited cell-by-cell & format-by-format against Golden HUTECH templates:
+
+| Dataset (Auto-Detected) | SV | Golden Cell-by-Cell Accuracy | ZIP Files (`5 xlsx + 2 docx + 1 pdf`) | `_external_links` | Template Visual & Branding Fidelity |
+|---|---:|---|---:|---:|---|
+| `CMP6086` (`26DKHA1`, `Input_CMP6086.zip`) | 10 | **`40/40` CLO cells (0 diffs)** · **`10/10` MROUND(0.5) finals (0 diffs)** · Pass `9/10, 10/10, 9/10, 10/10` | **8 / 8** | **0** | `Tinh_diem_CLO` (`143`/`121`/`173` bordered cells, `Times New Roman`, Navy `#1F4E78` headers, A4 Landscape); `BM05a!P29:Q29=None`; `BM06!CLO1!E18=7.5, E26=0`; `Rubric.docx` A4 Portrait + HUTECH Logo (`1` shape); `So_theo_doi_KTDG.docx` A4 Landscape + `BM03a/QT08/ĐT` + Logo & Hình 1 (`2` shapes); `Rubric.pdf` 2p A4 + Logo (`1` img) |
+| `CMP1048` (`23DKHA1`, `CMP1048_Tinh diem CLO.xlsx`) | 29 | **`116/116` CLO cells (0 diffs)** · **`28/28` non-absent finals (0 diffs)** · Pass `27, 28, 28, 28` | **8 / 8** | **0** | Auto-detected `23DKHA1`; full `Times New Roman` + A4 Landscape + HUTECH Logo in DOCX/PDF |
+| `COS120` (`25DTHB3`, `Input_COS120...zip`) | 51 | `51/51` MSSV in `BM05a` & `BM05b` · 4 real anomalies caught · 10/10 ZIP filenames clean NFC UTF-8 | **8 / 8** | **0** | Full `Times New Roman` + A4 Landscape + HUTECH Logo in DOCX/PDF |
+| `COS321` (`25DTHD1`, `Input_COS321...zip`) | 25 | `L10` critical formula swap + 2 discrepancies caught · 3-sheet `BM06` (`CLO1..CLO3`) · 9/9 ZIP filenames clean NFC UTF-8 | **8 / 8** | **0** | 2-sheet `Tinh_diem_CLO` (`Bang1_QT`, `TongHop_CLO`) + A4 Landscape + HUTECH Logo in DOCX/PDF |

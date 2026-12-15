@@ -1,245 +1,184 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Badge,
   Box,
+  Button,
   Page,
   SectionHelper,
   Tabs,
+  Text,
 } from "@wix/design-system";
-import { TelemetryBar } from "./components/TelemetryBar";
+import { AuthGate } from "./components/AuthGate";
 import { ShowcaseTab } from "./components/ShowcaseTab";
 import { WorkspaceTab } from "./components/WorkspaceTab";
 import { AnalyticsTab } from "./components/AnalyticsTab";
 import { AgentConsoleTab } from "./components/AgentConsoleTab";
-import { apiClient, type ApiMetric } from "./services/api";
-import { OFFLINE_BATCH_LIST, OFFLINE_BATCH_MAP, OFFLINE_COURSES } from "./data/offlineFallback";
+import { HutechCatalogTab, type HutechSubject } from "./components/HutechCatalogTab";
+import { apiClient } from "./services/api";
+import { OFFLINE_COURSES } from "./data/offlineFallback";
 import type {
   AuthUser,
   BatchDetailDTO,
   BatchListItemDTO,
   CourseCode,
   CoursePreset,
-  TelemetryState,
+  RegisterPayload,
 } from "./types/qt06";
 
-function getContainerTier(
-  width: number
-): TelemetryState["containerTier"] {
-  if (width < 600) return "Compact (<600px)";
-  if (width < 960) return "Medium (600-959px)";
-  return "Expanded (>=960px)";
+function getRoleLabelVi(role: string): string {
+  switch (role) {
+    case "dept_head":
+      return "Trưởng Bộ môn";
+    case "faculty_admin":
+      return "Ban Chủ nhiệm Khoa";
+    case "qa_admin":
+    case "admin":
+      return "Phòng ĐBCL Trường";
+    default:
+      return "Giảng viên";
+  }
 }
 
 export const App: React.FC = () => {
-  const shellRef = useRef<HTMLDivElement | null>(null);
   const [activeTabId, setActiveTabId] = useState<number>(1);
-  const [gatewayUrl, setGatewayUrl] = useState<string>("http://127.0.0.1:8000");
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(
+    () => apiClient.getStoredSession()?.user ?? null
+  );
+  const [authError, setAuthError] = useState<string | null>(null);
   const [courses, setCourses] = useState<CoursePreset[]>(OFFLINE_COURSES);
   const [selectedCourseCode, setSelectedCourseCode] = useState<CourseCode>("CMP6086");
-  const [batches, setBatches] = useState<BatchListItemDTO[]>(OFFLINE_BATCH_LIST);
-  const [activeBatch, setActiveBatch] = useState<BatchDetailDTO | null>(
-    OFFLINE_BATCH_MAP.CMP6086
-  );
+  const [batches, setBatches] = useState<BatchListItemDTO[]>([]);
+  const [activeBatch, setActiveBatch] = useState<BatchDetailDTO | null>(null);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{
     skin: "success" | "warning" | "danger" | "standard";
     text: string;
   } | null>(null);
 
-  const [telemetry, setTelemetry] = useState<TelemetryState>(() => ({
-    windowWidth: typeof window !== "undefined" ? window.innerWidth : 1280,
-    windowHeight: typeof window !== "undefined" ? window.innerHeight : 800,
-    dpr: typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
-    containerWidth: typeof window !== "undefined" ? window.innerWidth : 1280,
-    containerTier: getContainerTier(
-      typeof window !== "undefined" ? window.innerWidth : 1280
-    ),
-    lastProcessTimeMs: null,
-    lastRoundTripMs: null,
-    sseStatus: "connecting",
-    lastSseEvent: null,
-    gatewayOnline: false,
-  }));
-
-  const applyMetric = useCallback((metric: ApiMetric) => {
-    setTelemetry((prev) => ({
-      ...prev,
-      lastProcessTimeMs: metric.processTimeMs ?? prev.lastProcessTimeMs,
-      lastRoundTripMs: metric.roundTripMs,
-      gatewayOnline: !metric.offline,
-    }));
-  }, []);
-
-  // Viewport & @container ResizeObserver telemetry
-  useEffect(() => {
-    const updateWindowMetrics = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      const cw = shellRef.current?.clientWidth ?? w;
-      setTelemetry((prev) => ({
-        ...prev,
-        windowWidth: w,
-        windowHeight: h,
-        dpr: window.devicePixelRatio || 1,
-        containerWidth: cw,
-        containerTier: getContainerTier(cw),
-      }));
-    };
-
-    updateWindowMetrics();
-    window.addEventListener("resize", updateWindowMetrics);
-    let ro: ResizeObserver | null = null;
-    if (shellRef.current && typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver((entries) => {
-        const entry = entries[0];
-        if (entry) {
-          const cw = Math.round(entry.contentRect.width);
-          setTelemetry((prev) => ({
-            ...prev,
-            containerWidth: cw,
-            containerTier: getContainerTier(cw),
-          }));
-        }
-      });
-      ro.observe(shellRef.current);
-    }
-    return () => {
-      window.removeEventListener("resize", updateWindowMetrics);
-      ro?.disconnect();
-    };
-  }, []);
-
-  const bootstrapData = useCallback(async () => {
+  const loadScopedWorkspace = useCallback(async (currentUser: AuthUser) => {
     setBusy(true);
     try {
-      // Auto login admin for demo showcase so all 4 courses/batches are immediately accessible
-      const loginRes = await apiClient.login("admin", "admin1234");
-      applyMetric(loginRes.metric);
-      setUser(loginRes.data.user);
-
       const [cRes, bRes] = await Promise.all([
         apiClient.getCourses(),
         apiClient.getBatches(),
       ]);
-      applyMetric(cRes.metric);
-      applyMetric(bRes.metric);
       if (cRes.data.length > 0) setCourses(cRes.data);
+      setBatches(bRes.data);
       if (bRes.data.length > 0) {
-        setBatches(bRes.data);
         const detailRes = await apiClient.getBatchDetail(bRes.data[0].id);
-        applyMetric(detailRes.metric);
         setActiveBatch(detailRes.data);
+      } else {
+        setActiveBatch(null);
+      }
+      if (currentUser.allowed_courses?.length > 0) {
+        setSelectedCourseCode(currentUser.allowed_courses[0] as CourseCode);
+      } else {
+        setSelectedCourseCode("AUTO");
       }
     } finally {
       setBusy(false);
     }
-  }, [applyMetric]);
+  }, []);
 
   useEffect(() => {
-    void bootstrapData();
-  }, [bootstrapData]);
-
-  // SSE Live Sync (/api/v1/events/stream)
-  useEffect(() => {
-    if (!telemetry.gatewayOnline) {
-      setTelemetry((prev) => ({ ...prev, sseStatus: "offline" }));
-      return;
+    if (user) {
+      void loadScopedWorkspace(user);
     }
+  }, [user, loadScopedWorkspace]);
 
-    setTelemetry((prev) => ({ ...prev, sseStatus: "connecting" }));
-    const sse = new EventSource(apiClient.getSseUrl());
-
-    sse.onopen = () => {
-      setTelemetry((prev) => ({ ...prev, sseStatus: "connected" }));
-    };
-
-    sse.onmessage = (ev) => {
-      setTelemetry((prev) => ({
-        ...prev,
-        sseStatus: "connected",
-        lastSseEvent: ev.data?.slice(0, 60) || "sync",
-      }));
-      void apiClient.getBatches().then((res) => {
-        applyMetric(res.metric);
-        setBatches(res.data);
-      });
-    };
-
-    const handleNamedEvent = (ev: MessageEvent) => {
-      setTelemetry((prev) => ({
-        ...prev,
-        sseStatus: "connected",
-        lastSseEvent: `${ev.type}: ${String(ev.data ?? "").slice(0, 48)}`,
-      }));
-    };
-
-    sse.addEventListener("batch_created", handleNamedEvent);
-    sse.addEventListener("batch_updated", handleNamedEvent);
-    sse.addEventListener("batch_recalculated", handleNamedEvent);
-    sse.addEventListener("batch_finalized", handleNamedEvent);
-    sse.addEventListener("course_saved", handleNamedEvent);
-    sse.addEventListener("heartbeat", handleNamedEvent);
-
-    sse.onerror = () => {
-      setTelemetry((prev) => ({
-        ...prev,
-        sseStatus: "reconnecting",
-      }));
-    };
-
+  // Silent SSE live sync when authenticated (no UI debug bars)
+  useEffect(() => {
+    if (!user) return;
+    let sse: EventSource | null = null;
+    try {
+      sse = new EventSource(apiClient.getSseUrl());
+      const refreshBatches = () => {
+        void apiClient.getBatches().then((res) => {
+          setBatches(res.data);
+        });
+      };
+      sse.addEventListener("batch_created", refreshBatches);
+      sse.addEventListener("batch_updated", refreshBatches);
+      sse.addEventListener("batch_finalized", refreshBatches);
+    } catch {
+      // ignore when gateway offline
+    }
     return () => {
-      sse.close();
+      sse?.close();
     };
-  }, [telemetry.gatewayOnline, gatewayUrl, applyMetric]);
-
-  const handleGatewayUrlChange = (url: string) => {
-    apiClient.setBaseUrl(url);
-    setGatewayUrl(url);
-    void bootstrapData();
-  };
+  }, [user]);
 
   const handleLogin = async (username: string, password: string) => {
     setBusy(true);
+    setAuthError(null);
     try {
       const res = await apiClient.login(username, password);
-      applyMetric(res.metric);
+      setActiveBatch(null);
+      setBatches([]);
+      setBanner(null);
       setUser(res.data.user);
-      const bRes = await apiClient.getBatches();
-      applyMetric(bRes.metric);
-      setBatches(bRes.data);
-      setBanner({
-        skin: "success",
-        text: `Đã đăng nhập với tài khoản ${res.data.user.username} (${res.data.user.role}).`,
-      });
+      setActiveTabId(2);
     } catch (err) {
-      setBanner({
-        skin: "danger",
-        text: `Đăng nhập thất bại: ${err instanceof Error ? err.message : "Lỗi xác thực"}`,
-      });
+      const msg =
+        err instanceof Error ? err.message : "Tên đăng nhập hoặc mật khẩu không đúng.";
+      setAuthError(msg);
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRegister = async (payload: RegisterPayload) => {
+    setBusy(true);
+    setAuthError(null);
+    try {
+      const res = await apiClient.register(payload);
+      setActiveBatch(null);
+      setBatches([]);
+      setUser(res.data.user);
+      setActiveTabId(2);
+      setBanner({
+        skin: "success",
+        text: `Đăng ký thành công tài khoản ${res.data.user.full_name} (${getRoleLabelVi(
+          res.data.user.role
+        )}).`,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể đăng ký tài khoản.";
+      setAuthError(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogout = () => {
+    apiClient.logout();
+    setUser(null);
+    setActiveBatch(null);
+    setBatches([]);
+    setBanner(null);
+    setAuthError(null);
+    setActiveTabId(1);
   };
 
   const handleTriggerDemo = async (courseCode: CourseCode) => {
     setBusy(true);
     try {
       const res = await apiClient.triggerDemoBatch(courseCode);
-      applyMetric(res.metric);
       setActiveBatch(res.data);
       const bRes = await apiClient.getBatches();
-      applyMetric(bRes.metric);
       setBatches(bRes.data);
       setActiveTabId(3);
       setBanner({
         skin: "success",
-        text: `Đã nạp dữ liệu thực tế ${courseCode} (${res.data.student_count} sinh viên) — chuyển sang tab Phân tích CLO.`,
+        text: `Đã nạp dữ liệu thực tế ${courseCode} (${res.data.student_count} sinh viên) — chuyển sang tab Kết quả CLO.`,
       });
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Không thể nạp demo ${courseCode}: ${err instanceof Error ? err.message : "Lỗi quyền truy cập hoặc dữ liệu"}`,
+        text: `Không thể nạp demo ${courseCode}: ${
+          err instanceof Error ? err.message : "Lỗi quyền truy cập hoặc dữ liệu"
+        }`,
       });
     } finally {
       setBusy(false);
@@ -254,15 +193,12 @@ export const App: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiClient.uploadBatch(file, courseCode, classCode);
-      applyMetric(res.metric);
       setActiveBatch(res.data);
       setSelectedCourseCode(res.data.course_code);
       const [cRes, bRes] = await Promise.all([
         apiClient.getCourses(),
         apiClient.getBatches(),
       ]);
-      applyMetric(cRes.metric);
-      applyMetric(bRes.metric);
       if (cRes.data.length > 0) setCourses(cRes.data);
       setBatches(bRes.data);
       setActiveTabId(3);
@@ -273,7 +209,9 @@ export const App: React.FC = () => {
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Nạp tệp thất bại: ${err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"}`,
+        text: `Nạp tệp thất bại: ${
+          err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"
+        }`,
       });
     } finally {
       setBusy(false);
@@ -288,7 +226,6 @@ export const App: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiClient.inferCourse(file, courseCode, classCode);
-      applyMetric(res.metric);
       return res.data;
     } finally {
       setBusy(false);
@@ -297,27 +234,23 @@ export const App: React.FC = () => {
 
   const handleUploadWithPreset = async (
     file: File,
-    preset: (typeof courses)[number],
+    preset: CoursePreset,
     classCode: string
   ) => {
     setBusy(true);
     try {
       try {
-        const saveRes = await apiClient.saveCoursePreset(preset);
-        applyMetric(saveRes.metric);
+        await apiClient.saveCoursePreset(preset);
       } catch {
         // Fallback: uploadBatch also transmits custom_preset_json and upserts in Gateway
       }
       const res = await apiClient.uploadBatch(file, preset.code, classCode, preset);
-      applyMetric(res.metric);
       setActiveBatch(res.data);
       setSelectedCourseCode(res.data.course_code);
       const [cRes, bRes] = await Promise.all([
         apiClient.getCourses(),
         apiClient.getBatches(),
       ]);
-      applyMetric(cRes.metric);
-      applyMetric(bRes.metric);
       if (cRes.data.length > 0) setCourses(cRes.data);
       setBatches(bRes.data);
       setActiveTabId(3);
@@ -328,7 +261,9 @@ export const App: React.FC = () => {
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Lưu quy tắc & nạp tệp thất bại: ${err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"}`,
+        text: `Lưu quy tắc & nạp tệp thất bại: ${
+          err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"
+        }`,
       });
     } finally {
       setBusy(false);
@@ -339,13 +274,14 @@ export const App: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiClient.getBatchDetail(batchId);
-      applyMetric(res.metric);
       setActiveBatch(res.data);
       setActiveTabId(3);
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Không thể mở Batch #${batchId}: ${err instanceof Error ? err.message : "Lỗi truy cập"}`,
+        text: `Không thể mở Batch #${batchId}: ${
+          err instanceof Error ? err.message : "Lỗi truy cập"
+        }`,
       });
     } finally {
       setBusy(false);
@@ -364,10 +300,8 @@ export const App: React.FC = () => {
   ) => {
     setBusy(true);
     try {
-      const res = await apiClient.reconcileStudent(batchId, studentId, payload);
-      applyMetric(res.metric);
+      await apiClient.reconcileStudent(batchId, studentId, payload);
       const detail = await apiClient.getBatchDetail(batchId);
-      applyMetric(detail.metric);
       setActiveBatch(detail.data);
       setBanner({
         skin: "success",
@@ -376,7 +310,9 @@ export const App: React.FC = () => {
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Lưu đối soát thất bại: ${err instanceof Error ? err.message : "Lỗi dữ liệu"}`,
+        text: `Lưu đối soát thất bại: ${
+          err instanceof Error ? err.message : "Lỗi dữ liệu"
+        }`,
       });
     } finally {
       setBusy(false);
@@ -386,10 +322,8 @@ export const App: React.FC = () => {
   const handleFinalize = async (batchId: number | string) => {
     setBusy(true);
     try {
-      const res = await apiClient.finalizeBatch(batchId);
-      applyMetric(res.metric);
+      await apiClient.finalizeBatch(batchId);
       const detail = await apiClient.getBatchDetail(batchId);
-      applyMetric(detail.metric);
       setActiveBatch(detail.data);
       const bRes = await apiClient.getBatches();
       setBatches(bRes.data);
@@ -400,7 +334,9 @@ export const App: React.FC = () => {
     } catch (err) {
       setBanner({
         skin: "danger",
-        text: `Không thể Chốt (Finalize) Batch #${batchId}: ${err instanceof Error ? err.message : "Còn chênh lệch chưa đối soát"}`,
+        text: `Không thể Chốt (Finalize) Batch #${batchId}: ${
+          err instanceof Error ? err.message : "Còn chênh lệch chưa đối soát"
+        }`,
       });
     } finally {
       setBusy(false);
@@ -412,7 +348,7 @@ export const App: React.FC = () => {
     if (res.offline) {
       setBanner({
         skin: "warning",
-        text: `Gateway (${gatewayUrl}) chưa chạy nên chưa thể tải file nhị phân '${kind}'. Hãy chạy FastAPI Gateway cổng 8000 để xuất Excel/Word thật.`,
+        text: `Hệ thống xuất tệp '${kind}' cần kết nối máy chủ QT06 ĐBCL.`,
       });
     } else {
       setBanner({
@@ -426,7 +362,6 @@ export const App: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiClient.askAgent(question, activeBatch?.id, activeBatch);
-      applyMetric(res.metric);
       return {
         answer: res.data.answer,
         tool_traces: res.data.tool_traces,
@@ -436,24 +371,110 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleOpenSubjectInQt06 = (subject: HutechSubject) => {
+    if (subject.qt06_supported && subject.preset_code) {
+      setSelectedCourseCode(subject.preset_code);
+      setBanner({
+        skin: "success",
+        text: `Đã chọn học phần chuẩn ${subject.code} — ${subject.name}. Bạn có thể bấm chạy Demo hoặc tải lên tệp .xlsx/.zip ngay trong Không gian Giảng viên.`,
+      });
+    } else {
+      setSelectedCourseCode("AUTO");
+      setBanner({
+        skin: "standard",
+        text: `Học phần ${subject.code} — ${subject.name} đã bật chế độ Tự động nhận diện (Auto-Detect): hãy tải lên tệp Excel/ZIP bất kỳ ở tab Không gian Giảng viên.`,
+      });
+    }
+    setActiveTabId(2);
+  };
+
+  if (!user) {
+    return (
+      <div className="qt06-app-shell">
+        <Page height="100dvh" minWidth={0}>
+          <Page.Headnote removePadding>
+            <div className="qt06-hutech-brand-bar">
+              <div className="qt06-hutech-brand-left">
+                <img
+                  src="/hutech-logo.png"
+                  alt="HUTECH Logo"
+                  className="qt06-hutech-logo"
+                />
+                <div className="qt06-hutech-brand-text">
+                  <Text size="small" weight="bold">
+                    TRƯỜNG ĐẠI HỌC CÔNG NGHỆ TP.HCM (HUTECH · DKC)
+                  </Text>
+                  <br />
+                  <Text size="tiny" secondary>
+                    Hệ thống Đảm bảo Chất lượng &amp; Tự động hóa Đánh giá CLO (QT06)
+                  </Text>
+                </div>
+              </div>
+              <Badge size="small" skin="standard" uppercase={false}>
+                DKC Portal
+              </Badge>
+            </div>
+          </Page.Headnote>
+          <Page.Content>
+            <AuthGate
+              busy={busy}
+              onLogin={handleLogin}
+              onRegister={handleRegister}
+              errorMessage={authError}
+            />
+          </Page.Content>
+        </Page>
+      </div>
+    );
+  }
+
+  const unitLabel = user.department_name || user.faculty_name || "HUTECH";
+
   return (
-    <div ref={shellRef} className="qt06-app-shell">
-      <Page height="100dvh">
+    <div className="qt06-app-shell">
+      <Page height="100dvh" minWidth={0}>
+        <Page.Headnote removePadding>
+          <div className="qt06-hutech-brand-bar">
+            <div className="qt06-hutech-brand-left">
+              <img
+                src="/hutech-logo.png"
+                alt="HUTECH Logo"
+                className="qt06-hutech-logo"
+              />
+              <div className="qt06-hutech-brand-text">
+                <Text size="small" weight="bold">
+                  TRƯỜNG ĐẠI HỌC CÔNG NGHỆ TP.HCM (HUTECH · DKC)
+                </Text>
+                <br />
+                <Text size="tiny" secondary>
+                  Hệ thống Đảm bảo Chất lượng &amp; Tự động hóa Đánh giá CLO (QT06)
+                </Text>
+              </div>
+            </div>
+            <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
+              <Badge size="small" skin="standard" uppercase={false}>
+                {user.full_name} · {getRoleLabelVi(user.role)}
+              </Badge>
+              <Badge size="small" skin="neutralStandard" uppercase={false}>
+                {unitLabel}
+              </Badge>
+            </Box>
+          </div>
+        </Page.Headnote>
+
         <Page.Header
-          title="QT06 CLO Automation Portal"
-          subtitle="Nền tảng Đánh giá Chuẩn Đầu Ra Học Phần · Microservices + WDS + Cross-Device"
+          title="HUTECH QT06 CLO Portal"
+          subtitle="Hệ thống ĐBCL · Đo lường Chuẩn Đầu Ra (DKC)"
           actionsBar={
             <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
-              {user && (
-                <Badge skin="neutralStandard" uppercase={false}>
-                  {user.username}
-                </Badge>
-              )}
               {activeBatch && (
                 <Badge skin="standard" uppercase={false}>
-                  Active: {activeBatch.course_code} ({activeBatch.student_count} SV)
+                  {activeBatch.course_code} · {activeBatch.class_code} ({activeBatch.student_count} SV)
                 </Badge>
               )}
+              <Button size="small" priority="secondary" onClick={handleLogout}>
+                Đăng xuất
+              </Button>
             </Box>
           }
         />
@@ -465,23 +486,17 @@ export const App: React.FC = () => {
             scrollOnOverflow
             onClick={(tab) => setActiveTabId(Number(tab.id))}
             items={[
-              { id: 1, title: "1. Giới thiệu Nền tảng (Showcase)" },
-              { id: 2, title: "2. Không gian Giảng viên (Workspace)" },
-              { id: 3, title: "3. Kết quả CLO & Đối soát" },
-              { id: 4, title: "4. Trợ lý AI QT06 (Agent)" },
+              { id: 1, title: "1. Giới thiệu" },
+              { id: 2, title: "2. Không gian GV" },
+              { id: 3, title: "3. Kết quả CLO" },
+              { id: 4, title: "4. Trợ lý AI" },
+              { id: 5, title: "5. Danh mục DKC" },
             ]}
           />
         </Page.Tail>
 
         <Page.Content>
           <Box direction="vertical" gap="SP3" paddingBottom="SP6">
-            <TelemetryBar
-              telemetry={telemetry}
-              gatewayUrl={gatewayUrl}
-              onGatewayUrlChange={handleGatewayUrlChange}
-              onRetryConnection={() => void bootstrapData()}
-            />
-
             {banner && (
               <SectionHelper
                 skin={banner.skin}
@@ -500,6 +515,7 @@ export const App: React.FC = () => {
                 onGoWorkspace={() => setActiveTabId(2)}
                 onGoAnalytics={() => setActiveTabId(3)}
                 onGoAgent={() => setActiveTabId(4)}
+                onGoCatalog={() => setActiveTabId(5)}
               />
             )}
 
@@ -512,7 +528,6 @@ export const App: React.FC = () => {
                 batches={batches}
                 activeBatch={activeBatch}
                 busy={busy}
-                onLogin={handleLogin}
                 onUploadFile={handleUploadFile}
                 onInferCourse={handleInferCourse}
                 onUploadWithPreset={handleUploadWithPreset}
@@ -534,10 +549,15 @@ export const App: React.FC = () => {
 
             {activeTabId === 4 && (
               <AgentConsoleTab
+                user={user}
                 activeBatch={activeBatch}
                 busy={busy}
                 onAskAgent={handleAskAgent}
               />
+            )}
+
+            {activeTabId === 5 && (
+              <HutechCatalogTab onOpenSubjectInQt06={handleOpenSubjectInQt06} />
             )}
           </Box>
         </Page.Content>

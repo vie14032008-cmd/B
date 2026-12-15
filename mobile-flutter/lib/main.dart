@@ -10,6 +10,7 @@ import 'ui/features/agent/agent_view.dart';
 import 'ui/features/agent/agent_view_model.dart';
 import 'ui/features/batch_detail/batch_detail_view.dart';
 import 'ui/features/batch_detail/batch_detail_view_model.dart';
+import 'ui/features/catalog/hutech_catalog_view.dart';
 import 'ui/features/dashboard/dashboard_view.dart';
 import 'ui/features/dashboard/dashboard_view_model.dart';
 
@@ -58,6 +59,11 @@ class _Qt06CloAppState extends State<Qt06CloApp> {
       icon: Icons.auto_awesome_outlined,
       selectedIcon: Icons.auto_awesome,
     ),
+    AdaptiveDestination(
+      label: 'Danh mục DKC',
+      icon: Icons.account_balance_outlined,
+      selectedIcon: Icons.account_balance,
+    ),
   ];
 
   @override
@@ -93,6 +99,7 @@ class _Qt06CloAppState extends State<Qt06CloApp> {
       'QT06 CLO Automation',
       'Phân tích CLO & Đối soát',
       'Trợ lý AI Auditor QT06',
+      'Danh mục Ngành & HP (DKC)',
     ];
 
     return MaterialApp(
@@ -124,6 +131,15 @@ class _Qt06CloAppState extends State<Qt06CloApp> {
               return AgentView(
                 viewModel: _agentVm,
                 activeBatch: _batchDetailVm.activeBatch,
+              );
+            case 3:
+              return HutechCatalogView(
+                sizeClass: sizeClass,
+                onOpenCourseInQt06: (courseCode) async {
+                  final batch = await _dashboardVm.triggerDemoBatch(courseCode);
+                  _batchDetailVm.setActiveBatch(batch);
+                  setState(() => _selectedIndex = 1);
+                },
               );
             case 0:
             default:

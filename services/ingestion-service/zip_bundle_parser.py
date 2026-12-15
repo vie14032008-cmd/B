@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
-import os
-import zipfile
 import io
+import os
+import unicodedata
+import zipfile
 from typing import Optional
 
 from doc_parser import parse_docx_bytes, parse_pdf_bytes, parse_txt_bytes
 from excel_parser import parse_excel_bytes
 from services.shared.schemas import CoursePreset, FormulaAnomaly, IngestionResult
+
+
+def _decode_zip_name(info: zipfile.ZipInfo) -> str:
+    """Decode non-UTF8 ZipInfo filenames (cp437 -> utf-8) and normalize NFC so Vietnamese stays intact."""
+    name = info.filename
+    if not (info.flag_bits & 0x800):
+        try:
+            name = name.encode("cp437").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+    return unicodedata.normalize("NFC", name)
 
 
 def parse_zip_bundle(
@@ -24,12 +36,13 @@ def parse_zip_bundle(
     excel_candidates: list[tuple[str, bytes]] = []
 
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for name in zf.namelist():
-            if name.endswith("/") or "__MACOSX" in name or os.path.basename(name).startswith("."):
+        for info in zf.infolist():
+            decoded_name = _decode_zip_name(info)
+            base = os.path.basename(decoded_name)
+            if info.is_dir() or decoded_name.endswith("/") or "__MACOSX" in decoded_name or base.startswith("."):
                 continue
-            low = name.lower()
-            raw = zf.read(name)
-            base = os.path.basename(name)
+            low = decoded_name.lower()
+            raw = zf.read(info)
             if low.endswith(".xlsx") and not base.startswith("~$"):
                 excel_candidates.append((base, raw))
             elif low.endswith(".pdf"):
@@ -43,7 +56,7 @@ def parse_zip_bundle(
         return IngestionResult(
             course_code=(course_code or "CMP6086").upper(),
             class_code=class_code or "",
-            source_filename=filename,
+            source_filename=unicodedata.normalize("NFC", filename),
             source_format="zip",
             extracted_documents=extracted_docs,
             errors=[f"Không tìm thấy tệp bảng điểm .xlsx trong gói '{filename}'."],
@@ -67,7 +80,7 @@ def parse_zip_bundle(
         extracted_docs=extracted_docs,
         custom_preset=custom_preset,
     )
-    result.source_filename = filename
+    result.source_filename = unicodedata.normalize("NFC", filename)
     result.source_format = "zip"
     result.extracted_documents = extracted_docs
 

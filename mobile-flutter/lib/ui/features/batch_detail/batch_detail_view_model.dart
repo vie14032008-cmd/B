@@ -46,11 +46,19 @@ class BatchDetailViewModel extends ChangeNotifier {
   }
 
   void _onRepositoryChanged() {
+    final scoped = _repository.cachedBatches;
     final current = _activeBatch;
-    if (current != null) {
-      final refreshed = _repository.cachedBatches.firstWhere(
+    if (scoped.isEmpty) {
+      _activeBatch = null;
+      _selectedStudent = null;
+      notifyListeners();
+      return;
+    }
+    if (current != null &&
+        scoped.any((b) =>
+            b.batchId == current.batchId || b.courseCode == current.courseCode)) {
+      final refreshed = scoped.firstWhere(
         (b) => b.batchId == current.batchId || b.courseCode == current.courseCode,
-        orElse: () => current,
       );
       _activeBatch = refreshed;
       if (_selectedStudent != null) {
@@ -59,6 +67,11 @@ class BatchDetailViewModel extends ChangeNotifier {
           orElse: () => refreshed.students.first,
         );
       }
+      notifyListeners();
+    } else {
+      _activeBatch = scoped.first;
+      _selectedStudent =
+          _activeBatch!.students.isNotEmpty ? _activeBatch!.students.first : null;
       notifyListeners();
     }
   }

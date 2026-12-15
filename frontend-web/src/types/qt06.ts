@@ -11,11 +11,44 @@ export type GradeLetter =
   | "F+"
   | "F";
 
+export type UserRole =
+  | "lecturer"
+  | "dept_head"
+  | "faculty_admin"
+  | "qa_admin"
+  | "admin";
+
 export interface AuthUser {
   username: string;
   full_name: string;
-  role: "lecturer" | "admin" | string;
+  email?: string;
+  role: UserRole | string;
+  faculty_code?: string;
+  faculty_name?: string;
+  department_code?: string;
+  department_name?: string;
   allowed_courses: string[];
+}
+
+export interface RegisterPayload {
+  username: string;
+  password: string;
+  full_name: string;
+  email?: string;
+  role: "lecturer" | "dept_head" | "faculty_admin";
+  faculty_code: string;
+  department_code: string;
+}
+
+export interface OrgDepartment {
+  code: string;
+  name: string;
+}
+
+export interface OrgFaculty {
+  code: string;
+  name: string;
+  departments: OrgDepartment[];
 }
 
 export interface AuthSession {
@@ -153,6 +186,8 @@ export interface BatchListItemDTO {
   semester: string;
   lecturer_name: string;
   owner_username: string;
+  faculty_code?: string;
+  department_code?: string;
   status: string;
   source_filename: string;
   student_count: number;

@@ -14,6 +14,9 @@
   - **`COS321`** (*Thực hành CTDL & Giải thuật*, 25 SV): 100% QT, 3 CLO động trên `BM06`, xử lý 4 SV vắng `'V'`, và **tự động phát hiện lỗi công thức Excel `Mẫu_bảng_điểm!L10` tráo trọng số `I10/J10` (`FORMULA_ANOMALY`)**.
 - **Tính toán chuẩn `Decimal` (`ROUND_HALF_UP`)**: Không phụ thuộc cache công thức của Excel; hỗ trợ đối soát 2 giá trị (App vs Excel) với lý do bắt buộc và khóa phiên bản khi chốt (`finalized`).
 - **Xuất hồ sơ sạch 100%**: Tự động gỡ bỏ `_external_links` (`M1-MasterPlan_courses`, `TTNT.xlsx`), xóa sạch 30 dòng dữ liệu mẫu dư thừa, co giãn `BM06` theo 3 hoặc 4 CLO.
+- **Nhận diện Thể chế HUTECH (`DKC`) & Danh mục 59 Ngành Đào tạo**: Tích hợp logo chính thức HUTECH (`services/shared/assets/hutech_logo.png`, Web `/hutech-logo.png`, Flutter `assets/images/hutech_logo.png`) vào Web WDS, Flutter Mobile, tài liệu Word/PDF xuất ra, cùng bảng màu HUTECH (`#0063A7` / `#F7B500` / `#E31E24`) và danh mục tra cứu **59 mã ngành Bộ GD&ĐT (7 chữ số)**, **16 tiền tố học phần**, **28 học phần tham chiếu** (`/api/v1/catalog/*`), kèm kiến trúc mở rộng thành Cổng Học vụ & ĐBCL toàn trường (`40,000+` SV).
+- **Xác thực, Tự đăng ký & Cô lập Dữ liệu 4 Tầng (`NFR01`)**: Giao diện Web/Mobile sạch chuẩn sản phẩm (loại bỏ thanh debug khỏi giao diện người dùng), hỗ trợ **Đăng ký tài khoản mới** (`POST /api/v1/auth/register`) theo Khoa/Bộ môn HUTECH, và cô lập dữ liệu nghiêm ngặt theo 4 cấp (`Giảng viên` chỉ thấy lớp của mình ↔ `Trưởng Bộ môn` ↔ `Ban Chủ nhiệm Khoa` ↔ `Phòng ĐBCL Toàn trường`).
+- **Trợ lý AI QT06 Theo Vai trò (`eve-agent` — 7 Deterministic Tools)**: Giảng viên dùng AI để kiểm toán công thức, truy vết điểm SV về ô nguồn và **tự động soạn nhận xét & giải pháp cải tiến QT06** (`draft_improvement_report`); Trưởng Bộ môn / Khoa / ĐBCL dùng AI tổng hợp tiến độ nộp hồ sơ & điểm nghẽn `CLO < 70%` trong đúng phạm vi quản lý (`summarize_scope_governance`).
 - **Đa nền tảng với Độ trễ Tối ưu**:
   - **Web WDS (`frontend-web/`)**: React 18 + `@wix/design-system`, CSS `@container`, `dvh`, `viewport-fit=cover`, đồng bộ SSE.
   - **Flutter Mobile (`mobile-flutter/`)**: Kiến trúc MVVM + Repository, tự thích ứng 3 ngưỡng Material 3 (`Compact <600`, `Medium 600–839`, `Expanded >=840dp`) với **0 ms độ trễ mạng ở tầng layout** (`< 2 ms` layout pass), `?view=mobile` + GZip + `ETag 304` + Isolate `compute()`, và `OfflineDemoService` chạy độc lập không cần mạng.
@@ -25,9 +28,11 @@
 ```text
 B/
 ├── docs/
-│   ├── BA_System_Analysis_QT06.md                 # Kiểm toán BA, Pain Points AS-IS/TO-BE, BABOK Matrix, 4-Course Matrix
-│   ├── Architecture_Microservices_Mobile_Latency.md # Kiến trúc Microservices & giải đáp cơ chế màn hình + độ trễ Mobile/Web
-│   └── API_CONTRACT.md                           # Đặc tả chi tiết 12 REST/SSE endpoints của API Gateway
+│   ├── BA_System_Analysis_QT06.md                      # Kiểm toán BA, Pain Points AS-IS/TO-BE, BABOK Matrix, 4-Course Matrix
+│   ├── Architecture_Microservices_Mobile_Latency.md      # Kiến trúc Microservices & giải đáp cơ chế màn hình + độ trễ Mobile/Web
+│   ├── API_CONTRACT.md                                # Đặc tả chi tiết 15 REST/SSE endpoints của API Gateway (gồm /catalog/*)
+│   ├── HUTECH_University_Portal_Architecture_Analysis.md # Kiến trúc mở rộng thành Cổng Học vụ & ĐBCL toàn trường HUTECH (DKC)
+│   └── HUTECH_Majors_and_Courses_Catalog.md            # Danh mục 59 mã ngành MOET 7 số, 16 tiền tố HP & quy tắc CLO–PLO HUTECH
 ├── services/                                     # FastAPI Microservices + Vercel Eve Agent
 │   ├── shared/                                   # Pydantic v2 DTOs, 4 Course Presets, SQLite persistence
 │   ├── api-gateway/                              # Cổng :8000 (JWT, RBAC, GZip, ETag, SSE, embedded/distributed)
@@ -118,14 +123,19 @@ cd Project
 
 ---
 
-## 4. Tài khoản Demo & Phân quyền (`NFR01`)
+## 4. Tài khoản Mẫu theo 4 Cấp Quản lý & Tự đăng ký (`NFR01`)
 
-| Tài khoản | Mật khẩu | Phạm vi học phần |
-| :--- | :--- | :--- |
-| `gv_cmp6086` | `demo1234` | `CMP6086` |
-| `gv_cmp1048` | `demo1234` | `CMP1048` |
-| `gv_cos120` | `demo1234` | `COS120`, `COS321` |
-| `admin` | `admin1234` | Tất cả học phần (`CMP6086`, `CMP1048`, `COS120`, `COS321`) |
+Ngoài tính năng **Đăng ký tài khoản trực tiếp** trên Web/Mobile (`POST /api/v1/auth/register`, lưu bền vững vào SQLite), hệ thống chuẩn bị sẵn **7 tài khoản mẫu** đại diện cho 4 cấp quản trị HUTECH:
+
+| Tài khoản | Mật khẩu | Vai trò (`role`) | Khoa / Bộ môn | Phạm vi dữ liệu & Học phần |
+| :--- | :--- | :--- | :--- | :--- |
+| `gv_cmp6086` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHDL` | Chỉ xem lớp của mình · `CMP6086` |
+| `gv_cmp1048` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHDL` | Chỉ xem lớp của mình · `CMP1048` |
+| `gv_cos120` | `demo1234` | **Giảng viên** (`lecturer`) | `CNTT` / `BM_KHMT` | Chỉ xem lớp của mình · `COS120`, `COS321` |
+| `tbm_khdl` | `demo1234` | **Trưởng Bộ môn** (`dept_head`) | `CNTT` / `BM_KHDL` | Toàn bộ lớp thuộc `BM_KHDL` (`CMP6086`, `CMP1048`) |
+| `tbm_khmt` | `demo1234` | **Trưởng Bộ môn** (`dept_head`) | `CNTT` / `BM_KHMT` | Toàn bộ lớp thuộc `BM_KHMT` (`COS120`, `COS321`) |
+| `khoa_cntt` | `demo1234` | **Ban Chủ nhiệm Khoa** (`faculty_admin`) | `CNTT` / `ALL` | Toàn bộ lớp & bộ môn thuộc Khoa CNTT |
+| `admin` | `admin1234` | **Phòng ĐBCL / Admin** (`admin`) | `HUTECH` / `ALL` | Toàn trường `DKC` (`CMP6086`, `CMP1048`, `COS120`, `COS321` + mọi môn tùy chỉnh) |
 
 ---
 
@@ -134,3 +144,5 @@ cd Project
 - [Phân tích Nghiệp vụ & Hệ thống QT06 (BA & 4-Course Matrix)](docs/BA_System_Analysis_QT06.md)
 - [Kiến trúc Microservices, Nhận diện Màn hình & Phân tích Độ trễ (Web + Mobile)](docs/Architecture_Microservices_Mobile_Latency.md)
 - [Đặc tả Hợp đồng API Gateway (API Contract v1)](docs/API_CONTRACT.md)
+- [Phân tích Kiến trúc Cổng Học vụ & ĐBCL Toàn trường HUTECH (`DKC`)](docs/HUTECH_University_Portal_Architecture_Analysis.md)
+- [Danh mục 59 Ngành Đào tạo (`DKC`) & Hệ thống Học phần HUTECH](docs/HUTECH_Majors_and_Courses_Catalog.md)
