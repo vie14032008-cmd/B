@@ -10,6 +10,7 @@ import {
 } from "@wix/design-system";
 import { Check, Sparkles, UploadExport } from "@wix/wix-ui-icons-common";
 import type { CoursePreset } from "../types/qt06";
+import hutechLogoUrl from "../assets/hutech-logo.png";
 
 interface ShowcaseTabProps {
   courses: CoursePreset[];
@@ -61,7 +62,7 @@ export const ShowcaseTab: React.FC<ShowcaseTabProps> = ({
         <Box direction="vertical" gap="SP3" className="qt06-wrap-text">
           <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
             <img
-              src="/hutech-logo.png"
+              src={hutechLogoUrl}
               alt="HUTECH Logo"
               className="qt06-hutech-logo-hero"
             />

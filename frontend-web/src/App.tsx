@@ -16,6 +16,7 @@ import { AgentConsoleTab } from "./components/AgentConsoleTab";
 import { HutechCatalogTab, type HutechSubject } from "./components/HutechCatalogTab";
 import { apiClient } from "./services/api";
 import { OFFLINE_COURSES } from "./data/offlineFallback";
+import hutechLogoUrl from "./assets/hutech-logo.png";
 import type {
   AuthUser,
   BatchDetailDTO,
@@ -396,7 +397,7 @@ export const App: React.FC = () => {
             <div className="qt06-hutech-brand-bar">
               <div className="qt06-hutech-brand-left">
                 <img
-                  src="/hutech-logo.png"
+                  src={hutechLogoUrl}
                   alt="HUTECH Logo"
                   className="qt06-hutech-logo"
                 />
@@ -437,7 +438,7 @@ export const App: React.FC = () => {
           <div className="qt06-hutech-brand-bar">
             <div className="qt06-hutech-brand-left">
               <img
-                src="/hutech-logo.png"
+                src={hutechLogoUrl}
                 alt="HUTECH Logo"
                 className="qt06-hutech-logo"
               />

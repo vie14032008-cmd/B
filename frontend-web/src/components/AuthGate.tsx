@@ -17,6 +17,7 @@ import {
 } from "@wix/design-system";
 import { LockLocked, UserChecked } from "@wix/wix-ui-icons-common";
 import { OFFLINE_ORG_UNITS, apiClient } from "../services/api";
+import hutechLogoUrl from "../assets/hutech-logo.png";
 import type { AuthSession, OrgFaculty, RegisterPayload } from "../types/qt06";
 
 interface AuthGateProps {
@@ -183,7 +184,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <Box padding="SP4" className="qt06-hero-surface">
             <Box direction="vertical" gap="SP2" align="center" textAlign="center">
               <img
-                src="/hutech-logo.png"
+                src={hutechLogoUrl}
                 alt="HUTECH Logo"
                 className="qt06-hutech-logo-hero"
               />

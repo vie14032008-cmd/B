@@ -165,6 +165,8 @@ body,
   max-width: 210px;
   object-fit: contain;
   display: block;
+  flex-shrink: 0;
+  color: #0063a7;
   background-color: rgba(255, 255, 255, 0.96);
   padding: 4px 10px;
   border-radius: 8px;

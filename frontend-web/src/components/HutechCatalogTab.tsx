@@ -26,6 +26,7 @@ import {
   type HutechSubject,
 } from "../data/hutechCatalogData";
 import { apiClient } from "../services/api";
+import hutechLogoUrl from "../assets/hutech-logo.png";
 
 interface HutechCatalogTabProps {
   onOpenSubjectInQt06: (subject: HutechSubject) => void;
@@ -213,7 +214,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
             >
               <Box direction="horizontal" gap="SP3" verticalAlign="middle" flexWrap="wrap">
                 <img
-                  src="/hutech-logo.png"
+                  src={hutechLogoUrl}
                   alt="Logo Đại học Công nghệ TP.HCM (HUTECH)"
                   className="qt06-hutech-logo"
                 />
