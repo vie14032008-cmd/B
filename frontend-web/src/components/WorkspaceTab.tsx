@@ -617,7 +617,7 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
                 <TableToolbar.Label>{batches.length} batch</TableToolbar.Label>
               </TableToolbar.ItemGroup>
             </TableToolbar>
-            <div className="qt06-table-scroll">
+            <div className="qt06-table-scroll qt06-table-scroll--wide">
               <Table.Content />
             </div>
           </Table>

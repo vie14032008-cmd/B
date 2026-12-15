@@ -545,7 +545,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               />
             </Box>
           </Box>
-          <div className="qt06-table-scroll">
+          <div className="qt06-table-scroll qt06-table-scroll--students">
             <Table.Content />
           </div>
         </Table>

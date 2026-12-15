@@ -103,26 +103,35 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
     },
     {
       title: "Tên ngành đào tạo",
+      width: "30%",
       render: (row) => (
-        <Text size="small" weight="bold">
-          {row.name}
-        </Text>
+        <Box minWidth={0}>
+          <Text size="small" weight="bold">
+            {row.name}
+          </Text>
+        </Box>
       ),
     },
     {
       title: "Khoa / Viện quản lý",
+      width: "32%",
       render: (row) => (
-        <Text size="small" secondary>
-          {row.faculty}
-        </Text>
+        <Box minWidth={0}>
+          <Text size="small" secondary>
+            {row.faculty}
+          </Text>
+        </Box>
       ),
     },
     {
       title: "Nhóm ngành",
+      width: "22%",
       render: (row) => (
-        <Badge size="small" skin="neutralStandard" uppercase={false}>
-          {row.cluster}
-        </Badge>
+        <Box minWidth={0}>
+          <Badge size="small" skin="neutralStandard" uppercase={false}>
+            {row.cluster}
+          </Badge>
+        </Box>
       ),
     },
   ];
@@ -130,7 +139,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
   const subjectColumns: TableColumn<HutechSubject>[] = [
     {
       title: "Mã HP",
-      width: "110px",
+      width: "104px",
       render: (row) => (
         <Badge
           size="small"
@@ -143,8 +152,9 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
     },
     {
       title: "Tên học phần",
+      width: "28%",
       render: (row) => (
-        <Box direction="vertical">
+        <Box direction="vertical" minWidth={0}>
           <Text size="small" weight="bold">
             {row.name}
           </Text>
@@ -156,12 +166,12 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
     },
     {
       title: "TC",
-      width: "64px",
+      width: "60px",
       render: (row) => <Text size="small">{row.credits}</Text>,
     },
     {
       title: "Tiền tố",
-      width: "90px",
+      width: "84px",
       render: (row) => (
         <Badge size="small" skin="neutral" uppercase={false}>
           {row.prefix}
@@ -170,7 +180,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
     },
     {
       title: "Hỗ trợ QT06",
-      width: "200px",
+      width: "184px",
       render: (row) =>
         row.qt06_supported ? (
           <Badge size="small" skin="success" uppercase={false}>
@@ -184,7 +194,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
     },
     {
       title: "Thao tác",
-      width: "170px",
+      width: "176px",
       align: "end",
       render: (row) => (
         <Button
@@ -389,7 +399,7 @@ export const HutechCatalogTab: React.FC<HutechCatalogTabProps> = ({
               />
             </Box>
           </Box>
-          <div className="qt06-table-scroll">
+          <div className="qt06-table-scroll qt06-table-scroll--wide">
             <Table.Content />
           </div>
         </Table>

@@ -111,6 +111,18 @@ body,
   -webkit-overflow-scrolling: touch;
 }
 
+.qt06-table-scroll table {
+  min-width: 780px;
+}
+
+.qt06-table-scroll--wide table {
+  min-width: 960px;
+}
+
+.qt06-table-scroll--students table {
+  min-width: 1060px;
+}
+
 .qt06-chat-scroll {
   max-height: min(420px, 52dvh);
   overflow-y: auto;
