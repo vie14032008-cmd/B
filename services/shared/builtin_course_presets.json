@@ -1,0 +1,948 @@
+{
+  "CMP6086": {
+    "code": "CMP6086",
+    "name": "Nhập môn ngành Khoa học dữ liệu",
+    "english_name": "Introduction to Data Science",
+    "credits": "3 (2, 1)",
+    "total_hours": "30 + 45",
+    "version": "2026.1",
+    "qt_weight": 0.5,
+    "ck_weight": 0.5,
+    "has_ck": true,
+    "rounding_mode": "mround_0.5",
+    "individual_threshold": 0.6,
+    "class_threshold": 0.7,
+    "criteria": [
+      {
+        "key": "AT",
+        "label": "Chuyên cần, tích cực",
+        "component": "QT",
+        "weight_hp": 0.2,
+        "weight_in_component": 0.4,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO4": 0.2
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "CW1",
+        "label": "Bài tập cá nhân",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "CW2",
+        "label": "Bài tập nhóm",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "EXAM",
+        "label": "Bài thu hoạch kiến tập",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO3": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC1",
+        "label": "TC1 Nội dung báo cáo và trình bày",
+        "component": "CK",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.15
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC2",
+        "label": "TC2 Ứng dụng AI và kỹ năng học tập",
+        "component": "CK",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.15
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC3",
+        "label": "TC3 Phản ánh nghề nghiệp và kiến tập",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO3": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC4",
+        "label": "TC4 Vấn đáp",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO3": 0.1
+        },
+        "clo_rational_splits": {}
+      }
+    ],
+    "clos": [
+      {
+        "code": "CLO1",
+        "weight": 0.1,
+        "max_point": 1.0,
+        "description": "Nhận biết được tổng quan về ngành học, cấu trúc chương trình đào tạo, yêu cầu và khả năng sau khi tốt nghiệp.",
+        "plo": "PLO6",
+        "pi": "PI6.1"
+      },
+      {
+        "code": "CLO2",
+        "weight": 0.4,
+        "max_point": 4.0,
+        "description": "Trình bày được các kỹ năng học đại học, năng lực số và ứng dụng AI cho học tập.",
+        "plo": "PLO4",
+        "pi": "PI4.1"
+      },
+      {
+        "code": "CLO3",
+        "weight": 0.3,
+        "max_point": 3.0,
+        "description": "Vận dụng được kiến thức và kỹ năng đã học để tham gia kiến tập và định hướng nghề nghiệp.",
+        "plo": "PLO6",
+        "pi": "PI6.2"
+      },
+      {
+        "code": "CLO4",
+        "weight": 0.2,
+        "max_point": 2.0,
+        "description": "Thể hiện thái độ chuyên cần và tích cực trong học tập để tự điều chỉnh và phát triển năng lực học tập suốt đời.",
+        "plo": "PLO6",
+        "pi": "PI6.3"
+      }
+    ],
+    "plo_mappings": [
+      {
+        "plo": "PLO4",
+        "pi": "PI4.1",
+        "description": "Sử dụng công nghệ mới trong quản lý hoạt động chuyên môn.",
+        "evidence": "Bài tập nhóm + Báo cáo môn học - CLO2",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO6",
+        "pi": "PI6.1",
+        "description": "Nhận biết được cơ hội khởi nghiệp.",
+        "evidence": "Bài tập cá nhân - CLO1",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO6",
+        "pi": "PI6.2",
+        "description": "Thể hiện tư duy khởi nghiệp trong các tình huống kỹ thuật.",
+        "evidence": "Bài thu hoạch kiến tập - CLO3",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO6",
+        "pi": "PI6.3",
+        "description": "Thích ứng nhanh với môi trường làm việc, có ý tưởng sáng tạo để tạo việc làm cho mình và cho người khác.",
+        "evidence": "Chuyên cần - CLO4",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      }
+    ],
+    "notes": [
+      "QT = MROUND(0.4*AT + 0.2*CW1 + 0.2*CW2 + 0.2*EXAM, 0.5)",
+      "CK = MROUND(0.3*PRE_TC1 + 0.3*PRE_TC2 + 0.2*PRE_TC3 + 0.2*PRE_TC4, 0.5)",
+      "HP (BM05a) = ROUND((QT + CK)/2, 1); HP (TongHop_CLO) = MROUND((QT + CK)/2, 0.5)"
+    ]
+  },
+  "CMP1048": {
+    "code": "CMP1048",
+    "name": "Mạng xã hội",
+    "english_name": "Social Networks",
+    "credits": "3",
+    "total_hours": "45",
+    "version": "2026.1",
+    "qt_weight": 0.5,
+    "ck_weight": 0.5,
+    "has_ck": true,
+    "rounding_mode": "round_0.1",
+    "individual_threshold": 0.6,
+    "class_threshold": 0.7,
+    "criteria": [
+      {
+        "key": "AT",
+        "label": "Chuyên cần, tích cực",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {},
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "CW",
+        "label": "Bài tập về nhà",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.15
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "EXAM",
+        "label": "Bài kiểm tra tại lớp",
+        "component": "QT",
+        "weight_hp": 0.2,
+        "weight_in_component": 0.4,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.2
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC1",
+        "label": "TC1 Nội dung báo cáo",
+        "component": "CK",
+        "weight_hp": 0.25,
+        "weight_in_component": 0.5,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.2,
+          "CLO4": 0.05
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC2",
+        "label": "TC2 Kỹ năng trình bày",
+        "component": "CK",
+        "weight_hp": 0.05,
+        "weight_in_component": 0.1,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO3": 0.05
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC3",
+        "label": "TC3 Trả lời câu hỏi",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "PRE_TC4",
+        "label": "TC4 Làm việc nhóm",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO3": 0.1
+        },
+        "clo_rational_splits": {}
+      }
+    ],
+    "clos": [
+      {
+        "code": "CLO1",
+        "weight": 0.15,
+        "max_point": 1.5,
+        "description": "Thiết kế, xây dựng và lập trình một mạng xã hội phục vụ mục đích cụ thể.",
+        "plo": "PLO2",
+        "pi": "PI2.2"
+      },
+      {
+        "code": "CLO2",
+        "weight": 0.5,
+        "max_point": 5.0,
+        "description": "Đánh giá, khai thác các mạng xã hội có sẵn phục vụ cho các ý tưởng phát triển của cá nhân và đơn vị.",
+        "plo": "PLO3",
+        "pi": "PI3.2"
+      },
+      {
+        "code": "CLO3",
+        "weight": 0.15,
+        "max_point": 1.5,
+        "description": "Lập luận, phân tích và giải quyết các vấn đề phân tích trong lĩnh vực công nghệ thông tin như: phát triển mạng xã hội.",
+        "plo": "PLO4",
+        "pi": "PI4.1"
+      },
+      {
+        "code": "CLO4",
+        "weight": 0.05,
+        "max_point": 0.5,
+        "description": "Đọc hiểu tài liệu tiếng Anh để tìm hiểu kiến thức và công nghệ mới.",
+        "plo": "PLO5",
+        "pi": "PI5.3"
+      }
+    ],
+    "plo_mappings": [
+      {
+        "plo": "PLO2",
+        "pi": "PI2.2",
+        "description": "Xây dựng các giải pháp khả thi để giải quyết các vấn đề thuộc lĩnh vực CNTT",
+        "evidence": "Điểm bài tập về nhà (CLO1)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO3",
+        "pi": "PI3.2",
+        "description": "Phân tích và đánh giá các giải pháp công nghệ",
+        "evidence": "Điểm bài kiểm tra tại lớp; điểm Nội dung và Trả lời câu hỏi của báo cáo đề tài (CLO2)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO4",
+        "pi": "PI4.1",
+        "description": "Sử dụng công nghệ mới và kỹ năng giao tiếp, làm việc nhóm",
+        "evidence": "Điểm kỹ năng trình bày và làm việc nhóm của báo cáo đề tài (CLO3)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO5",
+        "pi": "PI5.3",
+        "description": "Tự học và đọc hiểu tài liệu chuyên ngành tiếng Anh",
+        "evidence": "Điểm tiêu chí Nội dung bài trình bày của báo cáo đề tài (CLO4)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      }
+    ],
+    "notes": [
+      "AT (15%) nằm ngoài 4 CLO (Tổng trọng số 4 CLO = 85% = 8.5 điểm).",
+      "PRE_TC1 (25%) chia 1-nhiều: 20% CLO2 + 5% CLO4."
+    ]
+  },
+  "COS120": {
+    "code": "COS120",
+    "name": "Cấu trúc dữ liệu và giải thuật",
+    "english_name": "Data Structures and Algorithms",
+    "credits": "3 (3, 0)",
+    "total_hours": "45",
+    "version": "2026.1",
+    "qt_weight": 0.5,
+    "ck_weight": 0.5,
+    "has_ck": true,
+    "rounding_mode": "mround_0.5",
+    "individual_threshold": 0.6,
+    "class_threshold": 0.7,
+    "criteria": [
+      {
+        "key": "AT",
+        "label": "Chuyên cần, tích cực",
+        "component": "QT",
+        "weight_hp": 0.2,
+        "weight_in_component": 0.4,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO4": 0.2
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "CW",
+        "label": "Bài tập về nhà",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.05,
+          "CLO2": 0.05,
+          "CLO3": 0.05
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "MID",
+        "label": "Kiểm tra giữa kỳ",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.1,
+          "CLO3": 0.05
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "BAI1",
+        "label": "Bài 1: Sắp xếp & Tìm kiếm (max 2.0đ)",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 2.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.25,
+          "CLO3": 0.25
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            1,
+            4
+          ],
+          "CLO3": [
+            1,
+            4
+          ]
+        }
+      },
+      {
+        "key": "BAI2",
+        "label": "Bài 2: Danh sách liên kết đơn (max 3.0đ)",
+        "component": "CK",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 3.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.3333333333333333,
+          "CLO2": 0.16666666666666666
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            1,
+            3
+          ],
+          "CLO2": [
+            1,
+            6
+          ]
+        }
+      },
+      {
+        "key": "BAI3",
+        "label": "Bài 3: Stack (max 2.0đ)",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 2.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.25,
+          "CLO3": 0.25
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            1,
+            4
+          ],
+          "CLO3": [
+            1,
+            4
+          ]
+        }
+      },
+      {
+        "key": "BAI4",
+        "label": "Bài 4: Cây nhị phân / BST (max 3.0đ)",
+        "component": "CK",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 3.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.16666666666666666,
+          "CLO3": 0.3333333333333333
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            1,
+            6
+          ],
+          "CLO3": [
+            1,
+            3
+          ]
+        }
+      }
+    ],
+    "clos": [
+      {
+        "code": "CLO1",
+        "weight": 0.4,
+        "max_point": 4.0,
+        "description": "Biểu diễn được các cấu trúc dữ liệu phù hợp cho bài toán tìm kiếm, sắp xếp, danh sách liên kết, hàng đợi, ngăn xếp, cây nhị phân và bảng băm.",
+        "plo": "PLO2",
+        "pi": "PI2.1"
+      },
+      {
+        "code": "CLO2",
+        "weight": 0.1,
+        "max_point": 1.0,
+        "description": "Phân tích được độ phức tạp trong các giải thuật.",
+        "plo": "PLO2",
+        "pi": "PI2.2"
+      },
+      {
+        "code": "CLO3",
+        "weight": 0.3,
+        "max_point": 3.0,
+        "description": "Áp dụng cấu trúc dữ liệu và giải thuật phù hợp để giải quyết các bài toán cụ thể.",
+        "plo": "PLO3",
+        "pi": "PI2.3"
+      },
+      {
+        "code": "CLO4",
+        "weight": 0.2,
+        "max_point": 2.0,
+        "description": "Thể hiện thái độ chuyên cần và tích cực trong học tập để tự điều chỉnh và phát triển năng lực học tập suốt đời.",
+        "plo": "PLO6",
+        "pi": "PI6.3"
+      }
+    ],
+    "plo_mappings": [
+      {
+        "plo": "PLO2",
+        "pi": "PI2.1",
+        "description": "Phân tích và nhận diện các vấn đề cần giải quyết trong lĩnh vực CNTT.",
+        "evidence": "Bài tập, Kiểm tra giữa kỳ, Thi cuối kỳ (CLO1)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO2",
+        "pi": "PI2.2",
+        "description": "Xây dựng và thực thi các giải pháp khả thi dựa trên kiến thức chuyên ngành.",
+        "evidence": "Bài tập (Bài 1-2), Câu 2.3 Thi cuối kỳ (CLO2)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO2",
+        "pi": "PI2.3",
+        "description": "Áp dụng cấu trúc dữ liệu và giải thuật giải quyết bài toán cụ thể (Lưu ý: DCCT ghi nhầm PLO3, PLO-PI chuẩn thuộc PLO2).",
+        "evidence": "Bài tập, Kiểm tra giữa kỳ, Thi cuối kỳ (CLO3)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO6",
+        "pi": "PI6.3",
+        "description": "Thích ứng và phát triển năng lực học tập suốt đời.",
+        "evidence": "Chuyên cần, tích cực (CLO4)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      }
+    ],
+    "notes": [
+      "CK dùng thang điểm cộng trực tiếp (Bài 1 max 2đ, Bài 2 max 3đ, Bài 3 max 2đ, Bài 4 max 3đ = 10đ) theo Khung đề thi 2026.",
+      "Không có cột tiểu mục (1.1, 1.2, 2.1...) trong sheet 'Điểm thi CK', nên tách CLO theo tỷ lệ Khung đề thi 2026.",
+      "Lưu ý DCCT mục 10 ghi nhầm PI2.3 thuộc PLO3; đối chiếu PLO-PI.pdf là PLO2."
+    ]
+  },
+  "COS120_CHECKLIST": {
+    "code": "COS120_CHECKLIST",
+    "name": "Cấu trúc dữ liệu và giải thuật (Checklist)",
+    "english_name": "Data Structures and Algorithms (Checklist Mapping)",
+    "credits": "3 (3, 0)",
+    "total_hours": "45",
+    "version": "2026.1-checklist",
+    "qt_weight": 0.5,
+    "ck_weight": 0.5,
+    "has_ck": true,
+    "rounding_mode": "mround_0.5",
+    "individual_threshold": 0.6,
+    "class_threshold": 0.7,
+    "criteria": [
+      {
+        "key": "AT",
+        "label": "Chuyên cần, tích cực",
+        "component": "QT",
+        "weight_hp": 0.2,
+        "weight_in_component": 0.4,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO4": 0.2
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "CW",
+        "label": "Bài tập về nhà",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.05,
+          "CLO2": 0.05,
+          "CLO3": 0.05
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "MID",
+        "label": "Kiểm tra giữa kỳ",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.1,
+          "CLO3": 0.05
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "BAI1",
+        "label": "Bài 1 (CK Checklist 30% CLO1 / 20% CLO3)",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 2.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.3,
+          "CLO3": 0.2
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            3,
+            10
+          ],
+          "CLO3": [
+            2,
+            10
+          ]
+        }
+      },
+      {
+        "key": "BAI2",
+        "label": "Bài 2 (CK Checklist 30% CLO1 / 20% CLO3)",
+        "component": "CK",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 3.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.3,
+          "CLO3": 0.2
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            3,
+            10
+          ],
+          "CLO3": [
+            2,
+            10
+          ]
+        }
+      },
+      {
+        "key": "BAI3",
+        "label": "Bài 3 (CK Checklist 30% CLO1 / 20% CLO3)",
+        "component": "CK",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.2,
+        "max_raw": 2.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.3,
+          "CLO3": 0.2
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            3,
+            10
+          ],
+          "CLO3": [
+            2,
+            10
+          ]
+        }
+      },
+      {
+        "key": "BAI4",
+        "label": "Bài 4 (CK Checklist 30% CLO1 / 20% CLO3)",
+        "component": "CK",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.3,
+        "max_raw": 3.0,
+        "scoring_mode": "additive",
+        "clo_splits": {
+          "CLO1": 0.3,
+          "CLO3": 0.2
+        },
+        "clo_rational_splits": {
+          "CLO1": [
+            3,
+            10
+          ],
+          "CLO3": [
+            2,
+            10
+          ]
+        }
+      }
+    ],
+    "clos": [
+      {
+        "code": "CLO1",
+        "weight": 0.45,
+        "max_point": 4.5,
+        "description": "Biểu diễn được các cấu trúc dữ liệu phù hợp (Checklist: 5% BT + 10% KT + 30% CK).",
+        "plo": "PLO2",
+        "pi": "PI2.1"
+      },
+      {
+        "code": "CLO2",
+        "weight": 0.05,
+        "max_point": 0.5,
+        "description": "Phân tích được độ phức tạp trong các giải thuật (Checklist: 5% BT).",
+        "plo": "PLO2",
+        "pi": "PI2.2"
+      },
+      {
+        "code": "CLO3",
+        "weight": 0.3,
+        "max_point": 3.0,
+        "description": "Áp dụng cấu trúc dữ liệu phù hợp (Checklist: 5% BT + 5% KT + 20% CK).",
+        "plo": "PLO2",
+        "pi": "PI2.3"
+      },
+      {
+        "code": "CLO4",
+        "weight": 0.2,
+        "max_point": 2.0,
+        "description": "Thể hiện thái độ chuyên cần và tích cực trong học tập.",
+        "plo": "PLO6",
+        "pi": "PI6.3"
+      }
+    ],
+    "plo_mappings": [],
+    "notes": [
+      "Biến thể ánh xạ tỷ trọng theo CheckList PDF (CK: 30% CLO1 + 20% CLO3)."
+    ]
+  },
+  "COS321": {
+    "code": "COS321",
+    "name": "Thực hành cấu trúc dữ liệu và giải thuật",
+    "english_name": "Practice: Data Structures and Algorithms",
+    "credits": "1 (0, 1)",
+    "total_hours": "30",
+    "version": "2026.1",
+    "qt_weight": 1.0,
+    "ck_weight": 0.0,
+    "has_ck": false,
+    "rounding_mode": "mround_0.5",
+    "individual_threshold": 0.6,
+    "class_threshold": 0.7,
+    "criteria": [
+      {
+        "key": "AT",
+        "label": "Chuyên cần, tích cực",
+        "component": "QT",
+        "weight_hp": 0.3,
+        "weight_in_component": 0.3,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO3": 0.3
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "TH1",
+        "label": "Buổi 1: Tìm kiếm và Sắp xếp",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.1,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "TH2",
+        "label": "Buổi 2: Danh sách liên kết đơn",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.1,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "TH3",
+        "label": "Buổi 3: DSLK đơn với dữ liệu cấu trúc",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.15,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO1": 0.15
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "TH4",
+        "label": "Buổi 4: Stack & Queue",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.1,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.1
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "TH5",
+        "label": "Buổi 5: Cây nhị phân tìm kiếm",
+        "component": "QT",
+        "weight_hp": 0.15,
+        "weight_in_component": 0.15,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.15
+        },
+        "clo_rational_splits": {}
+      },
+      {
+        "key": "TH6",
+        "label": "Buổi 6: Bảng băm",
+        "component": "QT",
+        "weight_hp": 0.1,
+        "weight_in_component": 0.1,
+        "max_raw": 10.0,
+        "scoring_mode": "weighted_10",
+        "clo_splits": {
+          "CLO2": 0.1
+        },
+        "clo_rational_splits": {}
+      }
+    ],
+    "clos": [
+      {
+        "code": "CLO1",
+        "weight": 0.35,
+        "max_point": 3.5,
+        "description": "Lựa chọn được các cấu trúc dữ liệu phù hợp cho bài toán cần giải quyết.",
+        "plo": "PLO2",
+        "pi": "PI2.1"
+      },
+      {
+        "code": "CLO2",
+        "weight": 0.35,
+        "max_point": 3.5,
+        "description": "Cài đặt được các thuật toán trên cấu trúc dữ liệu phù hợp kết hợp với các công cụ AI.",
+        "plo": "PLO2",
+        "pi": "PI2.2"
+      },
+      {
+        "code": "CLO3",
+        "weight": 0.3,
+        "max_point": 3.0,
+        "description": "Thể hiện thái độ chuyên cần và tích cực trong học tập để tự điều chỉnh và phát triển năng lực học tập suốt đời.",
+        "plo": "PLO6",
+        "pi": "PI6.3"
+      }
+    ],
+    "plo_mappings": [
+      {
+        "plo": "PLO2",
+        "pi": "PI2.1",
+        "description": "Phân tích và nhận diện các vấn đề cần giải quyết trong lĩnh vực CNTT.",
+        "evidence": "Bài thực hành 1, 2, 3 (CLO1)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO2",
+        "pi": "PI2.2",
+        "description": "Xây dựng và thực thi các giải pháp khả thi dựa trên kiến thức chuyên ngành.",
+        "evidence": "Bài thực hành 4, 5, 6 (CLO2)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      },
+      {
+        "plo": "PLO6",
+        "pi": "PI6.3",
+        "description": "Thể hiện thái độ chuyên cần và tích cực trong học tập.",
+        "evidence": "Chuyên cần, tích cực (CLO3)",
+        "tool": "Rubric",
+        "standard": "Tối thiểu 70% người học đáp ứng"
+      }
+    ],
+    "notes": [
+      "Học phần thực hành đánh giá 100% quá trình (không có thi cuối kỳ CK), chỉ có 3 CLO (CLO1=3.5, CLO2=3.5, CLO3=3.0).",
+      "Giá trị 'V' là vắng thi/vắng học: ghi nhận vắng, điểm tính toán = 0, điểm chữ = 'F'.",
+      "Cần kiểm tra công thức L10..L33 trong sheet Mẫu_bảng_điểm (lỗi tráo trọng số I10*0.15 + J10*0.10 so với tiêu đề I8=10%, J8=15%)."
+    ]
+  }
+}

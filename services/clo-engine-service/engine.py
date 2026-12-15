@@ -3,9 +3,23 @@
 from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
-from services.shared.course_presets import get_course_preset, resolve_course_preset
+from services.shared.course_presets import resolve_course_preset
+from services.shared.qt06_rules import (
+    HUTECH_GRADE_ORDER,
+    HUTECH_GRADE_UPPER_BOUNDS,
+    QT06_CLASS_PASS_RATIO,
+    QT06_DISCREPANCY_TOLERANCE,
+    QT06_HALF_STEP,
+    QT06_INDIVIDUAL_PASS_RATIO,
+    evaluate_clo_conclusion,
+    is_score_discrepant,
+    mround_half_step,
+    quantize_4,
+    round_one_decimal,
+    score_to_letter_grade,
+)
 from services.shared.schemas import (
     BatchSummaryDTO,
     CalculatedStudentDTO,
@@ -14,94 +28,78 @@ from services.shared.schemas import (
     ParsedStudentRecord,
 )
 
-
-def mround_half_step(value: Decimal, step: Decimal = Decimal("0.5")) -> Decimal:
-    """Round non-negative Decimal to nearest multiple of `step` using ROUND_HALF_UP (matches Excel MROUND)."""
-    return (value / step).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * step
-
-
-def round_one_decimal(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-
-
-def quantize_4(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-
-
-def score_to_letter_grade(score: Optional[Decimal], is_absent: bool = False) -> str:
-    """HUTECH 9-level letter grade scale matching BM05b thresholds."""
-    if is_absent or score is None:
-        return "F"
-    s = float(score)
-    if s < 3.0:
-        return "F"
-    if s < 4.0:
-        return "F+"
-    if s < 4.8:
-        return "D"
-    if s < 5.5:
-        return "D+"
-    if s < 6.3:
-        return "C"
-    if s < 7.0:
-        return "C+"
-    if s < 7.8:
-        return "B"
-    if s < 8.5:
-        return "B+"
-    return "A"
+__all__ = [
+    "HUTECH_GRADE_ORDER",
+    "HUTECH_GRADE_UPPER_BOUNDS",
+    "QT06_CLASS_PASS_RATIO",
+    "QT06_DISCREPANCY_TOLERANCE",
+    "QT06_HALF_STEP",
+    "QT06_INDIVIDUAL_PASS_RATIO",
+    "calculate_batch",
+    "calculate_student",
+    "evaluate_clo_conclusion",
+    "is_score_discrepant",
+    "mround_half_step",
+    "quantize_4",
+    "recalculate_raw_dict",
+    "round_one_decimal",
+    "score_to_letter_grade",
+]
 
 
 def _compute_component_raw(
-    criteria,
+    criteria: list[Any],
     raw_scores: dict[str, Optional[float]],
 ) -> Decimal:
     if not criteria:
         return Decimal("0")
     if any(c.scoring_mode == "additive" for c in criteria):
-        total = Decimal("0")
-        for c in criteria:
-            v = raw_scores.get(c.key)
-            if v is not None:
-                total += Decimal(str(v))
-        return total
+        return sum(
+            (Decimal(str(raw_scores[c.key])) for c in criteria if raw_scores.get(c.key) is not None),
+            Decimal("0"),
+        )
+    return sum(
+        (
+            Decimal(str(c.weight_in_component)) * Decimal(str(raw_scores[c.key]))
+            for c in criteria
+            if raw_scores.get(c.key) is not None
+        ),
+        Decimal("0"),
+    )
 
-    total = Decimal("0")
-    for c in criteria:
-        v = raw_scores.get(c.key)
-        if v is not None:
-            total += Decimal(str(c.weight_in_component)) * Decimal(str(v))
-    return total
 
-
-def calculate_student(
+def _compute_component_scores(
     preset: CoursePreset,
-    record: ParsedStudentRecord,
-) -> CalculatedStudentDTO:
+    raw_scores: dict[str, Optional[float]],
+) -> tuple[Decimal, Decimal, Optional[Decimal], Optional[Decimal], Decimal, Decimal]:
     qt_criteria = [c for c in preset.criteria if c.component == "QT"]
     ck_criteria = [c for c in preset.criteria if c.component == "CK"]
 
-    qt_raw = _compute_component_raw(qt_criteria, record.raw_scores)
-    calc_qt = mround_half_step(qt_raw, Decimal("0.5"))
+    qt_raw = _compute_component_raw(qt_criteria, raw_scores)
+    calc_qt = mround_half_step(qt_raw, QT06_HALF_STEP)
 
     if preset.has_ck and ck_criteria:
-        ck_raw = _compute_component_raw(ck_criteria, record.raw_scores)
-        calc_ck = mround_half_step(ck_raw, Decimal("0.5"))
-        qt_w = Decimal(str(preset.qt_weight))
-        ck_w = Decimal(str(preset.ck_weight))
-        avg = calc_qt * qt_w + calc_ck * ck_w
+        ck_raw: Optional[Decimal] = _compute_component_raw(ck_criteria, raw_scores)
+        calc_ck: Optional[Decimal] = mround_half_step(ck_raw, QT06_HALF_STEP)
+        avg = calc_qt * Decimal(str(preset.qt_weight)) + calc_ck * Decimal(str(preset.ck_weight))
         calc_total = round_one_decimal(avg)
-        calc_total_mround = mround_half_step(avg, Decimal("0.5"))
+        calc_total_mround = mround_half_step(avg, QT06_HALF_STEP)
     else:
         ck_raw = None
         calc_ck = None
         calc_total = round_one_decimal(calc_qt)
         calc_total_mround = calc_qt
 
-    # Compute CLO scores using exact rational splits when available, else float weights via Decimal
+    return qt_raw, calc_qt, ck_raw, calc_ck, calc_total, calc_total_mround
+
+
+def _compute_clo_scores(
+    preset: CoursePreset,
+    raw_scores: dict[str, Optional[float]],
+) -> dict[str, Decimal]:
     clo_totals: dict[str, Decimal] = {clo.code: Decimal("0") for clo in preset.clos}
     for c in preset.criteria:
-        raw_val = record.raw_scores.get(c.key)
+        raw_val = raw_scores.get(c.key)
         val = Decimal(str(raw_val)) if raw_val is not None else Decimal("0")
         if c.clo_rational_splits:
             for clo_code, (num, den) in c.clo_rational_splits.items():
@@ -111,45 +109,65 @@ def calculate_student(
             for clo_code, w in c.clo_splits.items():
                 if clo_code in clo_totals:
                     clo_totals[clo_code] += val * Decimal(str(w))
+    return clo_totals
 
-    clo_scores: dict[str, float] = {
-        k: float(quantize_4(v)) for k, v in clo_totals.items()
-    }
 
-    # Helper sub-scores used by BM06 dual-assessment sheets
-    if preset.code == "CMP6086":
-        tc1 = Decimal(str(record.raw_scores.get("PRE_TC1") or 0))
-        tc2 = Decimal(str(record.raw_scores.get("PRE_TC2") or 0))
-        tc3 = Decimal(str(record.raw_scores.get("PRE_TC3") or 0))
-        tc4 = Decimal(str(record.raw_scores.get("PRE_TC4") or 0))
-        clo_scores["PRE_TOTAL"] = float(calc_ck) if calc_ck is not None else 0.0
+def _append_bm06_dual_subscores(
+    preset_code: str,
+    raw_scores: dict[str, Optional[float]],
+    calc_ck: Optional[Decimal],
+    clo_scores: dict[str, float],
+) -> None:
+    if preset_code not in ("CMP6086", "CMP1048"):
+        return
+    tc1 = Decimal(str(raw_scores.get("PRE_TC1") or 0))
+    tc2 = Decimal(str(raw_scores.get("PRE_TC2") or 0))
+    tc3 = Decimal(str(raw_scores.get("PRE_TC3") or 0))
+    tc4 = Decimal(str(raw_scores.get("PRE_TC4") or 0))
+    clo_scores["PRE_TOTAL"] = float(calc_ck) if calc_ck is not None else 0.0
+    if preset_code == "CMP6086":
         clo_scores["PRE_CLO2"] = float(quantize_4(Decimal("0.30") * tc1 + Decimal("0.30") * tc2))
         clo_scores["PRE_CLO3"] = float(quantize_4(Decimal("0.20") * tc3 + Decimal("0.20") * tc4))
-    elif preset.code == "CMP1048":
-        tc1 = Decimal(str(record.raw_scores.get("PRE_TC1") or 0))
-        tc2 = Decimal(str(record.raw_scores.get("PRE_TC2") or 0))
-        tc3 = Decimal(str(record.raw_scores.get("PRE_TC3") or 0))
-        tc4 = Decimal(str(record.raw_scores.get("PRE_TC4") or 0))
-        clo_scores["PRE_TOTAL"] = float(calc_ck) if calc_ck is not None else 0.0
+    else:
         clo_scores["PRE_CLO2"] = float(quantize_4(Decimal("0.40") * tc1 + Decimal("0.20") * tc3))
         clo_scores["PRE_CLO3"] = float(quantize_4(Decimal("0.10") * tc2 + Decimal("0.20") * tc4))
         clo_scores["PRE_CLO4"] = float(quantize_4(Decimal("0.10") * tc1))
 
+
+def _detect_score_discrepancies(
+    preset: CoursePreset,
+    record: ParsedStudentRecord,
+    calc_qt: Decimal,
+    calc_ck: Optional[Decimal],
+    calc_total: Decimal,
+) -> list[str]:
+    fields: list[str] = []
+    if is_score_discrepant(record.excel_qt, calc_qt):
+        fields.append("QT")
+    if preset.has_ck and is_score_discrepant(record.excel_ck, calc_ck):
+        fields.append("CK")
+    if is_score_discrepant(record.excel_total, calc_total):
+        fields.append("HP")
+    return fields
+
+
+def calculate_student(
+    preset: CoursePreset,
+    record: ParsedStudentRecord,
+) -> CalculatedStudentDTO:
+    qt_raw, calc_qt, ck_raw, calc_ck, calc_total, calc_total_mround = _compute_component_scores(
+        preset, record.raw_scores
+    )
+    clo_totals = _compute_clo_scores(preset, record.raw_scores)
+    clo_scores: dict[str, float] = {k: float(quantize_4(v)) for k, v in clo_totals.items()}
+    _append_bm06_dual_subscores(preset.code, record.raw_scores, calc_ck, clo_scores)
+
     ind_thresh = Decimal(str(preset.individual_threshold))
-    clo_passed: dict[str, bool] = {}
-    for clo in preset.clos:
-        thresh_pt = quantize_4(Decimal(str(clo.max_point)) * ind_thresh)
-        clo_passed[clo.code] = quantize_4(clo_totals[clo.code]) >= thresh_pt
-
-    discrepancy_fields: list[str] = []
-    if record.excel_qt is not None and abs(Decimal(str(record.excel_qt)) - calc_qt) > Decimal("0.001"):
-        discrepancy_fields.append("QT")
-    if preset.has_ck and calc_ck is not None and record.excel_ck is not None:
-        if abs(Decimal(str(record.excel_ck)) - calc_ck) > Decimal("0.001"):
-            discrepancy_fields.append("CK")
-    if record.excel_total is not None and abs(Decimal(str(record.excel_total)) - calc_total) > Decimal("0.001"):
-        discrepancy_fields.append("HP")
-
+    clo_passed = {
+        clo.code: quantize_4(clo_totals[clo.code]) >= quantize_4(Decimal(str(clo.max_point)) * ind_thresh)
+        for clo in preset.clos
+    }
+    discrepancy_fields = _detect_score_discrepancies(preset, record, calc_qt, calc_ck, calc_total)
     letter = score_to_letter_grade(calc_total, is_absent=record.is_absent)
 
     return CalculatedStudentDTO(
@@ -181,6 +199,53 @@ def calculate_student(
     )
 
 
+def _summarize_class_attainment(
+    preset: CoursePreset,
+    items: Iterable[tuple[str, bool, bool, dict[str, bool], Optional[float]]],
+) -> BatchSummaryDTO:
+    """Shared class-level aggregation for both CalculatedStudentDTO and persisted student dicts."""
+    materialized = list(items)
+    total_students = len(materialized)
+    grade_dist = {g: 0 for g in HUTECH_GRADE_ORDER}
+    absent_count = 0
+    discrepancy_count = 0
+    score_sum = 0.0
+
+    for letter, is_abs, has_disc, _, calc_total in materialized:
+        grade_dist[letter] = grade_dist.get(letter, 0) + 1
+        if is_abs:
+            absent_count += 1
+        if has_disc:
+            discrepancy_count += 1
+        score_sum += calc_total or 0.0
+
+    cls_thresh = Decimal(str(preset.class_threshold))
+    clos_summary: dict[str, CloSummaryItem] = {}
+    for clo in preset.clos:
+        passed_count = sum(1 for _, _, _, cp, _ in materialized if cp.get(clo.code))
+        rate = Decimal(passed_count) / Decimal(total_students) if total_students > 0 else Decimal("0")
+        clos_summary[clo.code] = CloSummaryItem(
+            clo_code=clo.code,
+            max_point=clo.max_point,
+            threshold_point=round(clo.max_point * preset.individual_threshold, 2),
+            passed=passed_count,
+            sample_size=total_students,
+            rate=float(quantize_4(rate)),
+            rate_pct=float((rate * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)),
+            conclusion=evaluate_clo_conclusion(passed_count, total_students, cls_thresh),
+        )
+
+    avg_score = round(score_sum / total_students, 2) if total_students > 0 else 0.0
+    return BatchSummaryDTO(
+        total_students=total_students,
+        absent_count=absent_count,
+        discrepancy_count=discrepancy_count,
+        clos=clos_summary,
+        grade_distribution=grade_dist,
+        average_score=avg_score,
+    )
+
+
 def calculate_batch(
     course_code: str,
     records: list[ParsedStudentRecord],
@@ -188,44 +253,12 @@ def calculate_batch(
 ) -> tuple[list[CalculatedStudentDTO], BatchSummaryDTO]:
     resolved_preset = resolve_course_preset(course_code, preset)
     calculated = [calculate_student(resolved_preset, r) for r in records]
-    total_students = len(calculated)
-
-    grade_order = ["F", "F+", "D", "D+", "C", "C+", "B", "B+", "A"]
-    grade_dist = {g: 0 for g in grade_order}
-    for st in calculated:
-        grade_dist[st.letter_grade] = grade_dist.get(st.letter_grade, 0) + 1
-
-    cls_thresh = Decimal(str(resolved_preset.class_threshold))
-    clos_summary: dict[str, CloSummaryItem] = {}
-    for clo in resolved_preset.clos:
-        passed_count = sum(1 for st in calculated if st.clo_passed.get(clo.code))
-        rate = Decimal(passed_count) / Decimal(total_students) if total_students > 0 else Decimal("0")
-        rate_4 = float(quantize_4(rate))
-        rate_pct = float((rate * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-        passed_class = total_students > 0 and rate >= cls_thresh
-        clos_summary[clo.code] = CloSummaryItem(
-            clo_code=clo.code,
-            max_point=clo.max_point,
-            threshold_point=round(clo.max_point * resolved_preset.individual_threshold, 2),
-            passed=passed_count,
-            sample_size=total_students,
-            rate=rate_4,
-            rate_pct=rate_pct,
-            conclusion="Đạt" if passed_class else "Không đạt",
-        )
-
-    avg_score = (
-        round(sum((st.calc_total or 0.0) for st in calculated) / total_students, 2)
-        if total_students > 0
-        else 0.0
-    )
-    summary = BatchSummaryDTO(
-        total_students=total_students,
-        absent_count=sum(1 for st in calculated if st.is_absent),
-        discrepancy_count=sum(1 for st in calculated if st.has_discrepancy),
-        clos=clos_summary,
-        grade_distribution=grade_dist,
-        average_score=avg_score,
+    summary = _summarize_class_attainment(
+        resolved_preset,
+        (
+            (st.letter_grade, st.is_absent, st.has_discrepancy, st.clo_passed, st.calc_total)
+            for st in calculated
+        ),
     )
     return calculated, summary
 
@@ -237,40 +270,16 @@ def recalculate_raw_dict(
 ) -> BatchSummaryDTO:
     """Recompute summary DTO from persisted student dicts."""
     resolved = resolve_course_preset(course_code, preset)
-    total_students = len(students)
-    grade_order = ["F", "F+", "D", "D+", "C", "C+", "B", "B+", "A"]
-    grade_dist = {g: 0 for g in grade_order}
-    for st in students:
-        lg = st.get("letter_grade", "F")
-        grade_dist[lg] = grade_dist.get(lg, 0) + 1
-
-    cls_thresh = Decimal(str(resolved.class_threshold))
-    clos_summary: dict[str, CloSummaryItem] = {}
-    for clo in resolved.clos:
-        passed_count = sum(1 for st in students if st.get("clo_passed", {}).get(clo.code))
-        rate = Decimal(passed_count) / Decimal(total_students) if total_students > 0 else Decimal("0")
-        rate_4 = float(quantize_4(rate))
-        rate_pct = float((rate * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-        clos_summary[clo.code] = CloSummaryItem(
-            clo_code=clo.code,
-            max_point=clo.max_point,
-            threshold_point=round(clo.max_point * resolved.individual_threshold, 2),
-            passed=passed_count,
-            sample_size=total_students,
-            rate=rate_4,
-            rate_pct=rate_pct,
-            conclusion="Đạt" if total_students > 0 and rate >= cls_thresh else "Không đạt",
-        )
-    avg_score = (
-        round(sum((st.get("calc_total") or 0.0) for st in students) / total_students, 2)
-        if total_students > 0
-        else 0.0
-    )
-    return BatchSummaryDTO(
-        total_students=total_students,
-        absent_count=sum(1 for st in students if st.get("is_absent")),
-        discrepancy_count=sum(1 for st in students if st.get("has_discrepancy")),
-        clos=clos_summary,
-        grade_distribution=grade_dist,
-        average_score=avg_score,
+    return _summarize_class_attainment(
+        resolved,
+        (
+            (
+                str(st.get("letter_grade", "F")),
+                bool(st.get("is_absent")),
+                bool(st.get("has_discrepancy")),
+                dict(st.get("clo_passed") or {}),
+                st.get("calc_total"),
+            )
+            for st in students
+        ),
     )

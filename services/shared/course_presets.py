@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from typing import Any
+
 from services.shared.schemas import AssessmentCriterion, CloDefinition, CoursePreset, PloMapping
 
 
@@ -714,3 +718,12 @@ def resolve_course_preset(course_code: str, override_preset: Any = None) -> Cour
         if isinstance(override_preset, dict):
             return CoursePreset.model_validate(override_preset)
     return get_course_preset(course_code)
+
+
+def export_builtin_presets_json(target_path: Path | str | None = None) -> Path:
+    """Export built-in COURSE_PRESETS as a canonical JSON Single Source of Truth for polyglot engines."""
+    dest = Path(target_path) if target_path else (Path(__file__).resolve().parent / "builtin_course_presets.json")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    payload = {code: preset.model_dump(mode="json") for code, preset in COURSE_PRESETS.items()}
+    dest.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return dest

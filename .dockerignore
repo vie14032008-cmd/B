@@ -14,3 +14,5 @@ frontend-web/node_modules
 frontend-web/dist
 mobile-flutter
 services/eve-agent/node_modules
+services/clo-engine-service-dotnet/bin
+services/clo-engine-service-dotnet/obj

@@ -1,14 +1,14 @@
 # Kiến trúc Microservices QT06, Cơ chế Thích ứng Đa Màn hình & Phân tích Độ trễ (Web + Mobile)
 
-> **Mục tiêu tài liệu**: Mô tả kiến trúc tổng thể nền tảng **QT06 CLO Automation** (từ Django Core monolith đến hệ thống Microservices FastAPI + Vercel Eve Agent + Web WDS + Flutter Mobile), đồng thời giải thích chi tiết cơ chế kỹ thuật giúp ứng dụng tự nhận diện chính xác kích thước **mọi màn hình điện thoại** và chứng minh **độ trễ bằng 0 ở tầng layout / tối ưu < 50 ms ở tầng đồng bộ**.
+> **Mục tiêu tài liệu**: Mô tả kiến trúc tổng thể nền tảng **QT06 CLO Automation** (từ Django Core monolith đến hệ thống **Hybrid Polyglot Microservices** với API Gateway FastAPI, **C# 13 / .NET 9 CLO Engine** cho Docker Compose, Python `Decimal` parity cho chế độ embedded, Vercel Eve Agent, Web WDS và Flutter Mobile), đồng thời giải thích chi tiết cơ chế kỹ thuật giúp ứng dụng tự nhận diện chính xác kích thước **mọi màn hình điện thoại** và chứng minh **độ trễ bằng 0 ở tầng layout / tối ưu < 50 ms ở tầng đồng bộ**.
 
 ---
 
-## 1. Sơ đồ Kiến trúc Tổng thể (Microservices + Clients + Django Core)
+## 1. Sơ đồ Kiến trúc Tổng thể (Hybrid Polyglot Microservices + Clients + Django Core)
 
-Hệ thống được thiết kế theo mô hình **Modular Microservices with Dual-Mode Gateway**:
-- `SERVICE_MODE=embedded` (mặc định khi chạy phát triển/demo 1 lệnh): `api-gateway (:8000)` gọi trực tiếp các service module trong cùng tiến trình Python với độ trễ giao tiếp nội bộ `< 1 ms`.
-- `SERVICE_MODE=distributed` (khi triển khai Docker Compose / đa container): `api-gateway (:8000)` định tuyến HTTP bất đồng bộ tới các microservice độc lập trên các cổng `8001–8004`.
+Hệ thống được thiết kế theo mô hình **Hybrid Polyglot Microservices with Dual-Mode Gateway**:
+- `SERVICE_MODE=embedded` (mặc định khi chạy phát triển/demo 1 lệnh): `api-gateway (:8000)` gọi trực tiếp các service module Python trong cùng tiến trình (`services/clo-engine-service/engine.py` dùng `services/shared/qt06_rules.py`) với độ trễ giao tiếp nội bộ `< 1 ms`.
+- `SERVICE_MODE=distributed` (khi triển khai Docker Compose / đa container): `api-gateway (:8000)` định tuyến HTTP bất đồng bộ tới các microservice độc lập trên các cổng `8001–8004`, trong đó **`clo-engine-service (:8002)` chạy bằng C# 13 / .NET 9 (`services/clo-engine-service-dotnet/`)** đọc cùng **Single Source of Truth (SSoT)** `services/shared/builtin_course_presets.json` (`28,715` bytes) và cho tốc độ tính toán **nhanh gấp `7.43×`** (`12.21 ms` cho 1.000 SV).
 
 ```mermaid
 flowchart TB
@@ -24,13 +24,14 @@ flowchart TB
 
     subgraph Services["Tầng Microservices Nghiệp vụ"]
         ING["ingestion-service (:8001)<br/>excel_parser (data_only=True & False)<br/>Formula Anomaly Detector (COS321!L10)<br/>doc_parser (PDF/DOCX) + zip_bundle_parser"]
-        CLO["clo-engine-service (:8002)<br/>engine.py (Decimal ROUND_HALF_UP)<br/>MROUND 0.5 / ROUND 0.1 / Additive CK<br/>1-to-Many CLO Split & Letter Grade A..F"]
+        CLO["clo-engine-service (:8002)<br/>Distributed: C# 13 / .NET 9 (128-bit decimal, 12.21 ms/1K SV)<br/>Embedded Parity: Python engine.py + qt06_rules.py<br/>MROUND 0.5 / ROUND 0.1 / Additive CK / Letter Grade A..F"]
         EXP["export-service (:8003)<br/>excel_exporter + docx_exporter<br/>5 XLSX (BM02b,04,05ab,06,TinhCLO) + 2 DOCX<br/>Strip _external_links + Live Excel Formulas"]
         AGT["agent-service (:8004) + eve-agent<br/>Deterministic QT06 AI Auditor<br/>5 Typed Tools (inspect, audit, trace, explain, verify)"]
     end
 
     subgraph Storage["Tầng Lưu trữ & Tài nguyên"]
         DB[("SQLite WAL<br/>services/data/qt06_platform.db<br/>courses, batches, student_scores, decisions")]
+        SSoT["SSoT Presets JSON<br/>services/shared/builtin_course_presets.json"]
         TPL["Project/excel_templates/<br/>BM02b, BM04, BM05a,b, BM06"]
         DATA["data_GV / Demo Datasets<br/>CMP6086, CMP1048, COS120, COS321"]
     end
@@ -43,6 +44,7 @@ flowchart TB
     GW --> AGT
     ING --> DATA
     EXP --> TPL
+    SSoT --> CLO
     GW <--> DB
     CLO <--> DB
     AGT <--> DB
@@ -55,10 +57,10 @@ flowchart TB
 | :--- | :--- | :--- |
 | **`api-gateway`** | `:8000` (`services/api-gateway/`) | Xác thực JWT, kiểm tra phân quyền theo môn (`NFR01`), nén GZip, sinh `ETag` (`304 Not Modified`), đo `X-Process-Time-Ms`, cắt gọn DTO (`?view=mobile`), phát luồng SSE (`/api/v1/events/stream`). |
 | **`ingestion-service`** | `:8001` (`services/ingestion-service/`) | Nạp `.xlsx` và `.zip`, đọc cả giá trị (`data_only=True`) lẫn công thức (`data_only=False`) để bắt `FORMULA_ANOMALY`, trích metadata PDF (`pymupdf`) & DOCX (`python-docx`). |
-| **`clo-engine-service`** | `:8002` (`services/clo-engine-service/`) | Tính toàn bộ điểm bằng `Decimal` chuẩn `ROUND_HALF_UP`, hỗ trợ trọng số thang 10 và điểm thi cộng gộp (`COS120`), phát hiện chênh lệch App vs Excel, tính thống kê lớp và xếp loại chữ `A..F`. |
-| **`export-service`** | `:8003` (`services/export-service/`) | Dựa trên mẫu `Project/excel_templates/`, xóa `_external_links`, unmerge an toàn, ghi công thức Excel động (`=MROUND`, `=COUNTIF`, `=IF`), sinh đủ 5 XLSX + 2 DOCX + ZIP. |
-| **`agent-service` & `eve-agent`** | `:8004` (`services/agent-service/`, `services/eve-agent/`) | Trợ lý kiểm toán QT06 xác định (zero paid API calls), thực thi 5 công cụ có kiểu dữ liệu tường minh, trả lời kèm `tool_traces`. |
-| **`web-wds`** | `:5173` (`frontend-web/`) | Ứng dụng React 18 + `@wix/design-system` với 4 tab nghiệp vụ, modal đối soát bắt buộc lý do, AI console, và thanh Telemetry đo kích thước container & độ trễ API. |
+| **`clo-engine-service`** | `:8002` (`services/clo-engine-service-dotnet/` & `services/clo-engine-service/`) | Kiến trúc Polyglot: Docker Compose chạy **C# 13 / .NET 9** (`CloCalculationService.cs` + `Qt06DomainRules.cs` 128-bit `decimal` `AwayFromZero`, zero NuGet packages, SSoT `builtin_course_presets.json`); chế độ embedded dùng Python `engine.py` + `qt06_rules.py` tương đương 100% (`0/1,000` diffs). |
+| **`export-service`** | `:8003` (`services/export-service/`) | Dựa trên mẫu `Project/excel_templates/`, xóa `_external_links`, unmerge an toàn, ghi công thức Excel động (`=MROUND`, `=COUNTIF`, `=IF`), sinh đủ 5 XLSX + 2 DOCX + 1 PDF + ZIP. |
+| **`agent-service` & `eve-agent`** | `:8004` (`services/agent-service/`, `services/eve-agent/`) | Trợ lý kiểm toán QT06 xác định (zero paid API calls), thực thi 7 công cụ có kiểu dữ liệu tường minh theo vai trò, trả lời kèm `tool_traces`. |
+| **`web-wds`** | `:5173` (`frontend-web/`) | Ứng dụng React 18 + `@wix/design-system` tách module sạch (`services/mappers.ts`, `data/offlineOrgUnits.ts`, `services/api.ts`, `CourseInferWizardModal.tsx`, `WorkspaceTab.tsx`), gồm AuthGate HUTECH, 5 tab nghiệp vụ, modal đối soát và AI console. |
 | **`mobile-flutter`** | iOS / Android / Web (`mobile-flutter/`) | Ứng dụng Flutter MVVM + Repository + Service, hỗ trợ cả Online Gateway lẫn `OfflineDemoService`, thích ứng 3 cấp độ màn hình Material 3 và có HUD đo thông số màn hình & độ trễ thực tế. |
 | **`django-core`** | `:8000` tùy chọn (`Project/`) | Phiên bản Django 6.1 SSR ban đầu, lưu `db.sqlite3`, giữ nguyên làm tham chiếu kiểm chứng và cung cấp thư mục `Project/excel_templates/`. |
 
@@ -161,3 +163,4 @@ sequenceDiagram
 | **Mở lớp đã xem trước đó (`ETag 304`)** | `~2–5 ms` | `0 ms` | `< 2 ms` (hiển thị ngay từ cache ở `0 ms`) | **`0 ms` (SWR cache)** |
 | **Tải lớp 51–100 SV lần đầu (`?view=mobile` + GZip)** | `~10–35 ms` (LAN) | `~2–5 ms` (Isolate) | `< 2 ms` (`ListView.builder` ảo hóa) | **`~15–45 ms`** |
 | **Tính toán 100 SV trên `clo-engine-service`** | `< 100 ms` (target NFR03) | — | `< 2 ms` | **`< 100 ms`** |
+| **Benchmark 1.000 SV (`CMP6086` — Polyglot Parity)** | Python `90.74 ms` / **.NET 9 server `12.21 ms`** (`24.53 ms` HTTP RTT) | — | `< 2 ms` | **`7.43×` nhanh hơn với .NET 9 (`0/1,000` diffs)** |

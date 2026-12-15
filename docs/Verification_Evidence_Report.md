@@ -240,3 +240,23 @@ All 4 real lecturer datasets in `D:\1.Cong_Viec\thi\Gotalent\data_GV` were uploa
 | `CMP1048` (`23DKHA1`, `CMP1048_Tinh diem CLO.xlsx`) | 29 | **`116/116` CLO cells (0 diffs)** · **`28/28` non-absent finals (0 diffs)** · Pass `27, 28, 28, 28` | **8 / 8** | **0** | Auto-detected `23DKHA1`; full `Times New Roman` + A4 Landscape + HUTECH Logo in DOCX/PDF |
 | `COS120` (`25DTHB3`, `Input_COS120...zip`) | 51 | `51/51` MSSV in `BM05a` & `BM05b` · 4 real anomalies caught · 10/10 ZIP filenames clean NFC UTF-8 | **8 / 8** | **0** | Full `Times New Roman` + A4 Landscape + HUTECH Logo in DOCX/PDF |
 | `COS321` (`25DTHD1`, `Input_COS321...zip`) | 25 | `L10` critical formula swap + 2 discrepancies caught · 3-sheet `BM06` (`CLO1..CLO3`) · 9/9 ZIP filenames clean NFC UTF-8 | **8 / 8** | **0** | 2-sheet `Tinh_diem_CLO` (`Bang1_QT`, `TongHop_CLO`) + A4 Landscape + HUTECH Logo in DOCX/PDF |
+
+---
+
+## Polyglot C# 13 / .NET 9 CLO Engine & Clean Code Refactor Verification (2026-12-15)
+
+Post-upgrade verification after introducing the **C# 13 / .NET 9 CLO Calculation Microservice** (`services/clo-engine-service-dotnet/`), SSoT `services/shared/builtin_course_presets.json` (`28,715` bytes), Python domain policy module (`services/shared/qt06_rules.py`), `services/clo-engine-service/engine.py` helper decomposition, and `frontend-web/` Clean Code modularization (`mappers.ts`, `offlineOrgUnits.ts`, `CourseInferWizardModal.tsx`):
+
+1. **C# 13 / .NET 9 Release Build (`Qt06CloEngine.csproj`)**:
+   - Command: `dotnet build services/clo-engine-service-dotnet/Qt06CloEngine.csproj -c Release` (`$env:NUGET_PACKAGES="D:\antigravity\.cache\nuget"`, `$env:DOTNET_CLI_HOME="D:\antigravity\.local\dotnet"`)
+   - Result: **`Build succeeded. 0 Warning(s), 0 Error(s) in 1.41s`** (`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, zero external NuGet dependencies).
+2. **Full Pytest Suite + Cross-Engine Parity (`tests/`)**:
+   - Command: `$env:PYTHONPYCACHEPREFIX="D:\antigravity\.cache\pycache"; D:\1.Cong_Viec\thi\Gotalent\B\.venv\Scripts\pytest.exe -v -s D:\1.Cong_Viec\thi\Gotalent\B\tests`
+   - Result: **`20 passed, 1 warning in 29.03s`** (including `tests/test_polyglot_dotnet_parity.py` asserting **0 diffs** between `.NET 9` and Python `engine.py` across `CMP6086`, `CMP1048`, `COS120`, `COS321`, and 5-CLO `SE2026`).
+3. **1,000-Student Benchmark (`CMP6086`)**:
+   - **Python 3.12 (`engine.py` in-process)**: `90.74 ms`
+   - **C# 13 / .NET 9 (`CloCalculationService` server-side `X-Process-Time-Ms`)**: **`12.21 ms`** (**`7.43×` faster** compute; `.NET 9` HTTP loopback RTT `24.53 ms`)
+   - **Parity**: **`0 / 1,000` diffs** across all calculated QT, CK, HP, CLO scores, pass flags, and letter grades.
+4. **Web WDS Clean Code Modularization (`frontend-web/`)**:
+   - `src/services/api.ts` reduced `937 → 734` lines (extracted `src/services/mappers.ts` `115` lines and `src/data/offlineOrgUnits.ts` `115` lines); `src/components/WorkspaceTab.tsx` reduced `897 → 619` lines (extracted `src/components/CourseInferWizardModal.tsx` `325` lines).
+   - `npx tsc --noEmit` → exit code `0`; `npm run build` (`vite v5.4.21`) → exit code `0`, `7179 modules transformed` in `10.36s` (`dist/assets/index-SdCmX-6l.css` `1,237.69 kB`, `dist/assets/index-8ZuUcYYW.js` `835.06 kB`).

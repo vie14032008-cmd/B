@@ -19,6 +19,10 @@ mobile-flutter/.dart_tool/
 services/data/*.db
 outputs_verified/
 
+# .NET 9 Build Outputs
+services/clo-engine-service-dotnet/bin/
+services/clo-engine-service-dotnet/obj/
+
 # OS & Editor Artifacts
 .DS_Store
 Thumbs.db

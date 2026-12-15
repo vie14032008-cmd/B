@@ -15,81 +15,19 @@ import {
   type HutechMajor,
   type HutechSubject,
 } from "../data/hutechCatalogData";
-
-function normalizeCoursePreset(raw: Record<string, unknown>): CoursePreset {
-  const code = String(raw.code ?? raw.course_code ?? "CUSTOM").toUpperCase();
-  return {
-    code,
-    name: String(raw.name ?? raw.course_name ?? code),
-    english_name: raw.english_name ? String(raw.english_name) : undefined,
-    credits: raw.credits ? String(raw.credits) : undefined,
-    total_hours: raw.total_hours ? String(raw.total_hours) : undefined,
-    version: String(raw.version ?? "1.0"),
-    qt_weight: Number(raw.qt_weight ?? 0.4),
-    ck_weight: Number(raw.ck_weight ?? 0.6),
-    has_ck: raw.has_ck !== undefined ? Boolean(raw.has_ck) : Number(raw.ck_weight ?? 0.6) > 0,
-    rounding_mode: String(raw.rounding_mode ?? "round_0.1"),
-    individual_threshold: Number(raw.individual_threshold ?? 0.6),
-    class_threshold: Number(raw.class_threshold ?? 0.7),
-    criteria: Array.isArray(raw.criteria) ? (raw.criteria as CoursePreset["criteria"]) : [],
-    clos: Array.isArray(raw.clos) ? (raw.clos as CoursePreset["clos"]) : [],
-    plo_mappings: Array.isArray(raw.plo_mappings)
-      ? (raw.plo_mappings as CoursePreset["plo_mappings"])
-      : [],
-    notes: Array.isArray(raw.notes) ? raw.notes.map(String) : [],
-  };
-}
-
-function toBackendCoursePreset(preset: CoursePreset): Record<string, unknown> {
-  const qt = Number(preset.qt_weight ?? 0.5);
-  const ck = Number(preset.ck_weight ?? 0.5);
-  const criteria = (preset.criteria ?? []).map((cr) => {
-    const compWeight = cr.component === "CK" ? ck : qt;
-    const rawInComp = compWeight > 0 ? cr.weight_hp / compWeight : cr.weight_hp;
-    const clampedInComp = Math.min(1, Math.max(0, Number.isFinite(rawInComp) ? rawInComp : 0));
-    return {
-      key: cr.key,
-      label: cr.label,
-      component: cr.component,
-      weight_hp: cr.weight_hp,
-      weight_in_component: Number(clampedInComp.toFixed(6)),
-      max_raw: cr.max_raw ?? 10.0,
-      scoring_mode: cr.scoring_mode === "additive" ? "additive" : "weighted_10",
-      clo_splits: cr.clo_splits ?? {},
-    };
-  });
-  const clos = (preset.clos ?? []).map((cl) => ({
-    code: cl.code,
-    weight: cl.weight,
-    max_point: cl.max_point,
-    description: cl.description ?? "",
-    plo: cl.plo ?? "",
-    pi: cl.pi ?? "",
-  }));
-  return {
-    code: preset.code.trim().toUpperCase(),
-    name: preset.name,
-    english_name: preset.english_name ?? "",
-    credits: preset.credits ?? "3 TC",
-    total_hours: preset.total_hours ?? "45 tiết",
-    version: preset.version || "2026.1",
-    qt_weight: qt,
-    ck_weight: ck,
-    has_ck: preset.has_ck ?? ck > 0.001,
-    rounding_mode: preset.rounding_mode === "mround_0.5" ? "mround_0.5" : "round_0.1",
-    individual_threshold: preset.individual_threshold ?? 0.6,
-    class_threshold: preset.class_threshold ?? 0.7,
-    criteria,
-    clos,
-    plo_mappings: preset.plo_mappings ?? [],
-    notes: preset.notes ?? [],
-  };
-}
 import {
   OFFLINE_BATCH_MAP,
   OFFLINE_COURSES,
   buildOfflineAgentResponse,
 } from "../data/offlineFallback";
+import { OFFLINE_ORG_UNITS, OFFLINE_SEEDED_USERS } from "../data/offlineOrgUnits";
+import {
+  normalizeCoursePreset,
+  normalizeOrgUnits,
+  toBackendCoursePreset,
+} from "./mappers";
+
+export { OFFLINE_ORG_UNITS };
 
 export interface ApiMetric {
   processTimeMs: number | null;
@@ -105,120 +43,6 @@ export interface ApiResult<T> {
 const DEFAULT_GATEWAY = import.meta.env.VITE_API_URL ?? "";
 const TOKEN_STORAGE_KEY = "qt06_auth_token";
 const USER_STORAGE_KEY = "qt06_auth_user";
-
-export const OFFLINE_ORG_UNITS: OrgFaculty[] = [
-  {
-    code: "CNTT",
-    name: "Khoa Công nghệ Thông tin",
-    departments: [
-      { code: "BM_KHDL", name: "Bộ môn Khoa học dữ liệu & AI" },
-      { code: "BM_KHMT", name: "Bộ môn Khoa học máy tính" },
-      { code: "BM_CNPM", name: "Bộ môn Công nghệ phần mềm" },
-      { code: "BM_ATTT", name: "Bộ môn An toàn thông tin" },
-    ],
-  },
-  {
-    code: "KTQT",
-    name: "Khoa Kinh tế - Quản trị",
-    departments: [
-      { code: "BM_QTKD", name: "Bộ môn Quản trị kinh doanh" },
-      { code: "BM_TCNH", name: "Bộ môn Tài chính - Ngân hàng" },
-    ],
-  },
-  {
-    code: "KTXD",
-    name: "Viện Kỹ thuật - Xây dựng",
-    departments: [
-      { code: "BM_OTO", name: "Bộ môn Công nghệ Ô tô & Cơ khí" },
-      { code: "BM_DDT", name: "Bộ môn Điện - Điện tử - Tự động hóa" },
-    ],
-  },
-  {
-    code: "LUAT",
-    name: "Khoa Luật",
-    departments: [{ code: "BM_LUAT", name: "Bộ môn Luật & Luật kinh tế" }],
-  },
-];
-
-const OFFLINE_SEEDED_USERS: Record<string, AuthSession["user"]> = {
-  gv_cmp6086: {
-    username: "gv_cmp6086",
-    full_name: "Giảng viên KHDL (CMP6086)",
-    email: "gv_cmp6086@hutech.edu.vn",
-    role: "lecturer",
-    faculty_code: "CNTT",
-    faculty_name: "Khoa Công nghệ Thông tin",
-    department_code: "BM_KHDL",
-    department_name: "Bộ môn Khoa học dữ liệu & AI",
-    allowed_courses: ["CMP6086"],
-  },
-  gv_cmp1048: {
-    username: "gv_cmp1048",
-    full_name: "Giảng viên KHDL (CMP1048)",
-    email: "gv_cmp1048@hutech.edu.vn",
-    role: "lecturer",
-    faculty_code: "CNTT",
-    faculty_name: "Khoa Công nghệ Thông tin",
-    department_code: "BM_KHDL",
-    department_name: "Bộ môn Khoa học dữ liệu & AI",
-    allowed_courses: ["CMP1048"],
-  },
-  gv_cos120: {
-    username: "gv_cos120",
-    full_name: "Giảng viên KHMT (COS120/COS321)",
-    email: "gv_cos120@hutech.edu.vn",
-    role: "lecturer",
-    faculty_code: "CNTT",
-    faculty_name: "Khoa Công nghệ Thông tin",
-    department_code: "BM_KHMT",
-    department_name: "Bộ môn Khoa học máy tính",
-    allowed_courses: ["COS120", "COS321"],
-  },
-  tbm_khdl: {
-    username: "tbm_khdl",
-    full_name: "Trưởng Bộ môn KHDL & AI",
-    email: "tbm_khdl@hutech.edu.vn",
-    role: "dept_head",
-    faculty_code: "CNTT",
-    faculty_name: "Khoa Công nghệ Thông tin",
-    department_code: "BM_KHDL",
-    department_name: "Bộ môn Khoa học dữ liệu & AI",
-    allowed_courses: ["CMP6086", "CMP1048"],
-  },
-  tbm_khmt: {
-    username: "tbm_khmt",
-    full_name: "Trưởng Bộ môn Khoa học máy tính",
-    email: "tbm_khmt@hutech.edu.vn",
-    role: "dept_head",
-    faculty_code: "CNTT",
-    faculty_name: "Khoa Công nghệ Thông tin",
-    department_code: "BM_KHMT",
-    department_name: "Bộ môn Khoa học máy tính",
-    allowed_courses: ["COS120", "COS321"],
-  },
-  khoa_cntt: {
-    username: "khoa_cntt",
-    full_name: "Ban Chủ nhiệm Khoa CNTT",
-    email: "khoa_cntt@hutech.edu.vn",
-    role: "faculty_admin",
-    faculty_code: "CNTT",
-    faculty_name: "Khoa Công nghệ Thông tin",
-    department_code: "ALL",
-    department_name: "Toàn Khoa CNTT",
-    allowed_courses: ["CMP6086", "CMP1048", "COS120", "COS321"],
-  },
-  admin: {
-    username: "admin",
-    full_name: "Phòng Đảm bảo Chất lượng HUTECH",
-    email: "dbcl@hutech.edu.vn",
-    role: "admin",
-    faculty_code: "HUTECH",
-    faculty_name: "Toàn trường HUTECH (DKC)",
-    department_code: "ALL",
-    department_name: "Phòng ĐBCL & Khảo thí",
-    allowed_courses: ["CMP6086", "CMP1048", "COS120", "COS321"],
-  },
-};
 
 export class Qt06ApiClient {
   private baseUrl: string;
@@ -416,8 +240,7 @@ export class Qt06ApiClient {
         role: payload.role,
         faculty_code: faculty.code,
         faculty_name: faculty.name,
-        department_code:
-          payload.role === "faculty_admin" ? "ALL" : dept.code,
+        department_code: payload.role === "faculty_admin" ? "ALL" : dept.code,
         department_name:
           payload.role === "faculty_admin" ? `Toàn ${faculty.name}` : dept.name,
         allowed_courses: [],
@@ -438,35 +261,9 @@ export class Qt06ApiClient {
 
   async getOrgUnits(): Promise<ApiResult<OrgFaculty[]>> {
     try {
-      const res = await this.request<
-        | Array<Record<string, unknown>>
-        | {
-            faculties?: Array<Record<string, unknown>>;
-            org_units?: Array<Record<string, unknown>>;
-          }
-      >("/api/v1/auth/org-units");
-      const rawList = Array.isArray(res.json)
-        ? res.json
-        : res.json.faculties ?? res.json.org_units ?? [];
-      const normalized: OrgFaculty[] = rawList
-        .map((f) => {
-          const code = String(f.code ?? f.faculty_code ?? "").trim();
-          const name = String(f.name ?? f.faculty_name ?? code).trim();
-          const rawDepts = Array.isArray(f.departments)
-            ? (f.departments as Array<Record<string, unknown>>)
-            : [];
-          const departments = rawDepts
-            .map((d) => {
-              const dCode = String(d.code ?? d.department_code ?? "").trim();
-              const dName = String(d.name ?? d.department_name ?? dCode).trim();
-              return { code: dCode, name: dName };
-            })
-            .filter((d) => d.code.length > 0);
-          return { code, name, departments };
-        })
-        .filter((f) => f.code.length > 0);
+      const res = await this.request<unknown>("/api/v1/auth/org-units");
       return {
-        data: normalized.length > 0 ? normalized : OFFLINE_ORG_UNITS,
+        data: normalizeOrgUnits(res.json, OFFLINE_ORG_UNITS),
         metric: res.metric,
       };
     } catch {

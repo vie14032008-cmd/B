@@ -12,7 +12,8 @@
   - **`CMP1048`** (*Mạng xã hội*, 29 SV, lớp `23DKHA1`): **116/116 ô CLO & 28/28 điểm HP dự thi khớp 100%**, xử lý `AT` (15%) ngoài 4 CLO, `PRE_TC1` (25%) tách đôi `20% CLO2 + 5% CLO4`, và trạng thái vắng `'V'`.
   - **`COS120`** (*Cấu trúc dữ liệu & Giải thuật*, 51 SV, lớp `25DTHB3`): QT (50%) + CK cộng gộp `Bài 1..4` phân bổ theo `Khung de thi 2026.txt`, cảnh báo sheet CK copy-paste header QT và phủ `51/51` MSSV trên `BM05a`/`BM05b`.
   - **`COS321`** (*Thực hành CTDL & Giải thuật*, 25 SV, lớp `25DTHD1`): 100% QT, `BM06` tự sinh động **3 CLO**, xử lý 4 SV vắng `'V'`, và **tự động phát hiện lỗi công thức Excel `Mẫu_bảng_điểm!L10` tráo trọng số `I10/J10` (`FORMULA_ANOMALY`)**.
-- **Tính toán chuẩn `Decimal` (`ROUND_HALF_UP`) & Xuất 8/8 Tệp Chuẩn Mẫu ĐBCL**:
+- **Tính toán chuẩn `Decimal` (`ROUND_HALF_UP`), Kiến trúc Hybrid Polyglot (C# 13 / .NET 9 + Python) & Xuất 8/8 Tệp Chuẩn Mẫu ĐBCL**:
+  - Ở chế độ Docker Compose (`distributed`), **`clo-engine-service (:8002)` chạy bằng C# 13 / .NET 9** (`128-bit decimal` `MidpointRounding.AwayFromZero`, zero NuGet packages, đọc chung SSoT `builtin_course_presets.json`), đạt **`12.21 ms` cho 1.000 SV** (**nhanh gấp `7.43×`** Python `90.74 ms`, với **`0 / 1.000` sai lệch**). Chế độ `embedded` dùng Python `engine.py` + `qt06_rules.py` tương đương toán học 100%.
   - Tự động gỡ bỏ `_external_links`, xóa dòng dữ liệu mẫu thừa, co giãn `BM06` theo số CLO thực tế, giữ chuẩn trang in **A4 Ngang/Dọc**, font `Times New Roman` (Windows) / `Liberation` (Linux Docker), gắn **Logo HUTECH chính thức** vào `Rubric.docx`, `So_theo_doi_KTDG.docx` (kèm biểu đồ **Hình 1** & tiêu đề **`BM03a/QT08/ĐT`**) và `[CODE]_Rubric_HP.pdf`.
   - Chuẩn hóa giải mã tên tệp trong gói `.zip` tiếng Việt CP437→UTF-8 + NFC (chấm dứt lỗi vỡ font mojibake).
 - **Nhận diện Thể chế HUTECH (`DKC`) & Danh mục 59 Ngành Đào tạo**:
@@ -39,12 +40,14 @@ B/
 │   ├── API_CONTRACT.md                                # Đặc tả chi tiết 20+ REST/SSE endpoints của API Gateway (gồm Auth & Catalog)
 │   ├── HUTECH_University_Portal_Architecture_Analysis.md # Kiến trúc mở rộng thành Cổng Học vụ & ĐBCL toàn trường HUTECH (DKC)
 │   ├── HUTECH_Majors_and_Courses_Catalog.md            # Danh mục 59 mã ngành MOET 7 số, 16 tiền tố HP & quy tắc CLO–PLO HUTECH
-│   └── Verification_Evidence_Report.md                # Báo cáo bằng chứng kiểm thử độc lập & đối chiếu Golden từng ô
-├── services/                                     # FastAPI Microservices + Vercel Eve Agent
-│   ├── shared/                                   # Pydantic v2 DTOs, Course Presets, HUTECH Catalog, SQLite persistence & Logo
+│   ├── Coding_Standards_and_Polyglot_Architecture.md   # Chuẩn Clean Code, kiến trúc Polyglot (.NET 9 + Python + TS + Dart) & Benchmark 1K SV
+│   └── Verification_Evidence_Report.md                # Báo cáo bằng chứng kiểm thử độc lập, đối chiếu Golden & Benchmark .NET 9
+├── services/                                     # Hybrid Polyglot Microservices (.NET 9 + FastAPI + Vercel Eve Agent)
+│   ├── shared/                                   # DTOs, SSoT builtin_course_presets.json, qt06_rules.py, hutech_catalog.py, SQLite & Logo
 │   ├── api-gateway/                              # Cổng :8000 (JWT, PBKDF2 Auth, 4-Tier RBAC, GZip, ETag, SSE)
 │   ├── ingestion-service/                        # Cổng :8001 (XLSX/ZIP/PDF/DOCX, NFC ZIP parser, Universal Inferrer)
-│   ├── clo-engine-service/                       # Cổng :8002 (Decimal CLO/QT/CK/HP & Letter Grade engine)
+│   ├── clo-engine-service/                       # Cổng :8002 Embedded Parity (Python Decimal engine.py + qt06_rules.py)
+│   ├── clo-engine-service-dotnet/                # Cổng :8002 Docker Compose (C# 13 / .NET 9 128-bit decimal engine)
 │   ├── export-service/                           # Cổng :8003 (5 XLSX + 2 DOCX + 1 PDF + 8-file ZIP)
 │   ├── agent-service/                            # Cổng :8004 (Trợ lý AI QT06 với 7 deterministic tools theo vai trò)
 │   └── eve-agent/                                # Vercel Eve filesystem-first agent skills & tools
@@ -52,7 +55,7 @@ B/
 ├── mobile-flutter/                               # Flutter Cross-Platform (Android / iOS / Web)
 ├── Project/                                      # Django Core monolith gốc (tham chiếu + chứa excel_templates/)
 ├── sample_data/                                  # Điểm mount mặc định cho Docker khi không có ../data_GV
-├── tests/                                        # 17 Pytest E2E & Bảo mật + Branding + Universal Any-Course
+├── tests/                                        # 20 Pytest (E2E, RBAC, AI roles, Catalog, Branding, Universal, .NET 9 Parity)
 ├── docker-compose.yml                            # Triển khai trọn gói 6 container (Web + Gateway + 4 Microservices)
 ├── requirements.txt                              # Danh sách thư viện Python cho chạy cục bộ / kiểm thử
 ├── .env.example                                  # Mẫu cấu hình biến môi trường
@@ -91,7 +94,7 @@ Sau khi các healthcheck chuyển sang `healthy`:
 | `frontend-web` | `4173` (`${WEB_PORT}`) → `80` | Web WDS (Nginx + SPA + SSE/API proxy) | Phụ thuộc `api-gateway` healthy |
 | `api-gateway` | `8000` (`${GATEWAY_PORT}`) → `8000` | JWT Auth, 4-Tier RBAC, SSE, điều phối `distributed` | `GET /health` · `qt06_data` |
 | `ingestion-service` | `8001` → `8001` | Đọc XLSX/ZIP, giải mã UTF-8 NFC, suy luận tự động | `GET /health` · `:ro` `/data_GV` |
-| `clo-engine-service` | `8002` → `8002` | Tính CLO/QT/CK/HP bằng `Decimal` | `GET /health` |
+| `clo-engine-service` | `8002` → `8002` | Tính CLO/QT/CK/HP bằng **C# 13 / .NET 9** (`128-bit decimal`, `AwayFromZero`) | `GET /health` |
 | `export-service` | `8003` → `8003` | Xuất 8 tệp (`5 XLSX + 2 DOCX + 1 PDF`, kèm font Linux) | `GET /health` |
 | `agent-service` | `8004` → `8004` | Trợ lý AI QT06 (7 tool theo vai trò) | `GET /health` · `qt06_data` |
 
@@ -212,7 +215,7 @@ Ngoài tính năng **Tự đăng ký tài khoản** trực tiếp trên Web/Mobi
 ## 6. Chạy Toàn bộ Bộ Kiểm thử (Verification Suites)
 
 ```bash
-# 1. Microservices Pytest (17 test: 4-course Golden, Auth/RBAC, AI roles, Catalog, Logo PDF/DOCX, Universal Zero-Template)
+# 1. Microservices Pytest (20 test: 4-course Golden, Auth/RBAC, AI roles, Catalog, Logo PDF/DOCX, Universal, .NET 9 Parity & 1K SV Benchmark)
 # Nếu chạy bộ Golden 4 môn, đặt thêm DATA_GV_DIR=/duong/dan/data_GV
 pytest -v tests/
 
@@ -247,4 +250,5 @@ cd mobile-flutter && flutter analyze && flutter test
 - [Đặc tả Hợp đồng API Gateway (API Contract v1)](docs/API_CONTRACT.md)
 - [Phân tích Kiến trúc Cổng Học vụ & ĐBCL Toàn trường HUTECH (`DKC`)](docs/HUTECH_University_Portal_Architecture_Analysis.md)
 - [Danh mục 59 Ngành Đào tạo (`DKC`) & Hệ thống Học phần HUTECH](docs/HUTECH_Majors_and_Courses_Catalog.md)
+- [Chuẩn Clean Code & Kiến trúc Hybrid Polyglot (.NET 9 + Python + TS + Dart)](docs/Coding_Standards_and_Polyglot_Architecture.md)
 - [Báo cáo Bằng chứng Kiểm thử Độc lập & Đối chiếu Golden](docs/Verification_Evidence_Report.md)
