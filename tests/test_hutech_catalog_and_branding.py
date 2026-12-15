@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-DATA_GV = REPO_ROOT.parent / "data_GV"
+DATA_GV = Path(os.environ.get("DATA_GV_DIR") or (REPO_ROOT.parent / "data_GV"))
 
 
 @pytest.fixture()
