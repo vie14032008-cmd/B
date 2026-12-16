@@ -17,7 +17,7 @@ for p in (str(ROOT_DIR), str(SERVICE_DIR)):
 from services.shared.db import get_batch_detail  # noqa: E402
 from services.shared.schemas import AgentAskRequest, AgentAskResponse, AgentToolTrace, BatchAiInsightsDTO  # noqa: E402
 from ai_analytics import compute_batch_ai_insights  # noqa: E402
-from llm_engine import get_llm_config, try_run_llm_agent  # noqa: E402
+from llm_engine import get_last_llm_error, get_llm_config, try_run_llm_agent  # noqa: E402
 from tools import (  # noqa: E402
     audit_formula_anomalies,
     detect_course_in_text,
@@ -331,6 +331,7 @@ def health():
         "llm_available": cfg is not None,
         "llm_provider": cfg["provider"] if cfg else None,
         "llm_model": cfg["model"] if cfg else None,
+        "last_error": get_last_llm_error(),
     }
 
 

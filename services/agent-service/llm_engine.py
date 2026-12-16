@@ -184,6 +184,27 @@ def _summarize_tool_result(tool_name: str, result: Any) -> str:
     return "OK"
 
 
+_LAST_LLM_ERROR: Optional[str] = None
+
+
+def get_last_llm_error() -> Optional[str]:
+    return _LAST_LLM_ERROR
+
+
+def _to_gemini_schema(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            if k == "type" and isinstance(v, str):
+                out[k] = v.upper()
+            else:
+                out[k] = _to_gemini_schema(v)
+        return out
+    if isinstance(obj, list):
+        return [_to_gemini_schema(x) for x in obj]
+    return obj
+
+
 def _gemini_tool_declarations() -> list[dict[str, Any]]:
     """Gemini v1beta rejects OBJECT parameters with empty properties; omit parameters when empty."""
     decls: list[dict[str, Any]] = []
@@ -191,10 +212,21 @@ def _gemini_tool_declarations() -> list[dict[str, Any]]:
         params = spec.get("parameters") or {}
         props = params.get("properties") or {}
         if props:
-            decls.append(spec)
+            decls.append(
+                {
+                    "name": spec["name"],
+                    "description": spec["description"],
+                    "parameters": _to_gemini_schema(params),
+                }
+            )
         else:
             decls.append({"name": spec["name"], "description": spec["description"]})
     return decls
+
+
+def _safe_json_obj(val: Any) -> Any:
+    """Ensure tool output contains only JSON-serializable primitives (handles Decimal, datetime, etc.)."""
+    return json.loads(json.dumps(val, ensure_ascii=False, default=str))
 
 
 def _run_gemini(
@@ -203,8 +235,9 @@ def _run_gemini(
     course_code: str,
     tool_executor: Callable[[str, dict[str, Any]], Any],
 ) -> Optional[AgentAskResponse]:
+    global _LAST_LLM_ERROR
     candidate_models = [cfg["model"]]
-    for fb in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    for fb in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"):
         if fb not in candidate_models:
             candidate_models.append(fb)
 
@@ -214,7 +247,7 @@ def _run_gemini(
         "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1400},
     }
 
-    with httpx.Client(timeout=28.0) as client:
+    with httpx.Client(timeout=30.0) as client:
         for model_name in candidate_models:
             url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
             contents: list[dict[str, Any]] = []
@@ -230,11 +263,17 @@ def _run_gemini(
             for _ in range(4):
                 resp = client.post(url, json={**payload_base, "contents": contents})
                 if resp.status_code >= 400:
+                    try:
+                        err_msg = resp.json().get("error", {}).get("message", resp.text[:200])
+                    except Exception:
+                        err_msg = resp.text[:200]
+                    _LAST_LLM_ERROR = f"{model_name} HTTP {resp.status_code}: {err_msg[:220]}"
                     failed_model = True
                     break
                 body = resp.json()
                 candidates = body.get("candidates") or []
                 if not candidates:
+                    _LAST_LLM_ERROR = f"{model_name}: empty candidates"
                     failed_model = True
                     break
                 model_content = candidates[0].get("content") or {}
@@ -244,8 +283,10 @@ def _run_gemini(
                     text_parts = [p.get("text", "") for p in parts if "text" in p]
                     answer = "\n".join(t for t in text_parts if t.strip()).strip()
                     if not answer:
+                        _LAST_LLM_ERROR = f"{model_name}: empty text response"
                         failed_model = True
                         break
+                    _LAST_LLM_ERROR = None
                     return AgentAskResponse(
                         answer=answer,
                         tool_traces=traces,
@@ -260,19 +301,20 @@ def _run_gemini(
                     fname = fc.get("name", "")
                     fargs = fc.get("args") or {}
                     result = tool_executor(fname, fargs)
-                    data[fname] = result
+                    safe_result = _safe_json_obj(result)
+                    data[fname] = safe_result
                     traces.append(
                         AgentToolTrace(
                             tool=fname,
                             arguments=fargs,
-                            result_summary=_summarize_tool_result(fname, result),
+                            result_summary=_summarize_tool_result(fname, safe_result),
                         )
                     )
                     fn_response_parts.append(
                         {
                             "functionResponse": {
                                 "name": fname,
-                                "response": {"result": result},
+                                "response": {"result": safe_result},
                             }
                         }
                     )
@@ -375,6 +417,7 @@ def try_run_llm_agent(
     tool_executor: Callable[[str, dict[str, Any]], Any],
 ) -> Optional[AgentAskResponse]:
     """Run real LLM with function calling when an API key is configured; returns None to trigger fallback."""
+    global _LAST_LLM_ERROR
     cfg = get_llm_config()
     if cfg is None:
         return None
@@ -382,5 +425,6 @@ def try_run_llm_agent(
         if cfg["provider"] == "gemini":
             return _run_gemini(cfg, req, course_code, tool_executor)
         return _run_openai_compat(cfg, req, course_code, tool_executor)
-    except Exception:
+    except Exception as exc:
+        _LAST_LLM_ERROR = f"{type(exc).__name__}: {str(exc)[:200]}"
         return None
