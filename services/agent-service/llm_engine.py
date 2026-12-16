@@ -144,17 +144,22 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
-def _build_system_prompt(req: AgentAskRequest, course_code: str) -> str:
+def _build_system_prompt(
+    req: AgentAskRequest,
+    course_code: str,
+    batch_context: Optional[str] = None,
+) -> str:
+    ctx_block = f"\nDữ liệu tóm tắt của lớp đang mở:\n{batch_context}\n" if batch_context else ""
     return (
         "Bạn là Trợ lý AI Chuyên gia Đảm bảo Chất lượng & Sư phạm của Trường Đại học Công nghệ TP.HCM (HUTECH · DKC), "
         "phụ trách quy trình đánh giá Chuẩn đầu ra học phần (QT06).\n"
         f"- Vai trò người dùng hiện tại: {req.user_role} (username={req.username}, department={req.department_code}, faculty={req.faculty_code}).\n"
-        f"- Ngữ cảnh lớp đang mở: batch_id={req.batch_id}, course_code={course_code}.\n"
+        f"- Ngữ cảnh lớp đang mở: batch_id={req.batch_id}, course_code={course_code}.{ctx_block}"
         "Nguyên tắc bắt buộc:\n"
-        "1. KHÔNG BAO GIỜ bịa số liệu, MSSV, tên sinh viên hay tỉ lệ CLO. Luôn gọi các công cụ (tools) để lấy dữ liệu chính xác từ hệ thống trước khi trả lời.\n"
+        "1. KHÔNG BAO GIỜ bịa số liệu, MSSV, tên sinh viên hay tỉ lệ CLO. Nếu thông tin đã có trong dữ liệu tóm tắt ở trên thì dùng ngay; nếu cần chi tiết hơn hãy gọi tools.\n"
         "2. Trả lời bằng tiếng Việt tự nhiên, sắc sảo, cấu trúc rõ ràng (gạch đầu dòng ngắn gọn, in đậm ý chính). "
-        "Khi người dùng hỏi câu mở (ví dụ: phân tích nguyên nhân, đề xuất giáo án phụ đạo, viết email nhắc nhở sinh viên yếu, soạn nhận xét ĐBCL), "
-        "hãy kết hợp số liệu thật từ tools với tư duy sư phạm & phân tích chuyên sâu.\n"
+        "Khi người dùng hỏi câu mở (ví dụ: viết email nhắc nhở sinh viên, đề xuất giáo án phụ đạo, phân tích nguyên nhân, soạn nhận xét ĐBCL), "
+        "hãy dùng số liệu thật của lớp để trả lời trực tiếp, đầy đủ và hữu ích ngay lập tức.\n"
         "3. Hệ thống xuất trọn bộ 8 tệp chuẩn QT06 (5 Excel + 2 Word + 1 PDF).\n"
         "4. Tôn trọng nghiêm ngặt phạm vi dữ liệu theo vai trò người dùng."
     )
@@ -238,27 +243,27 @@ def _discover_gemini_models(client: httpx.Client, cfg: dict[str, str]) -> list[s
     if _CACHED_GEMINI_MODELS:
         return list(_CACHED_GEMINI_MODELS)
     try:
-        r = client.get(f"{cfg['base_url']}/models?key={cfg['api_key']}")
+        r = client.get(f"{cfg['base_url']}/models?key={cfg['api_key']}", timeout=8.0)
         if r.status_code >= 400:
             return []
         items = r.json().get("models") or []
+        lite_models: list[str] = []
         flash_models: list[str] = []
-        other_models: list[str] = []
         for m in items:
             methods = m.get("supportedGenerationMethods") or []
             if "generateContent" not in methods:
                 continue
             raw_name = str(m.get("name") or "")
             short = raw_name.removeprefix("models/")
-            if not short or "embedding" in short or "tts" in short or "image" in short or "audio" in short:
+            if not short or any(x in short for x in ("embedding", "tts", "image", "audio", "preview", "exp")):
                 continue
-            if "flash" in short and "preview" not in short and "exp" not in short:
-                flash_models.append(short)
+            if "flash-lite" in short:
+                lite_models.append(short)
             elif "flash" in short:
-                other_models.append(short)
-        # Prefer latest/highest version flash models first
-        discovered = sorted(flash_models, reverse=True) + sorted(other_models, reverse=True)
-        _CACHED_GEMINI_MODELS = discovered[:6]
+                flash_models.append(short)
+        # Prefer fast flash-lite and stable flash models
+        discovered = sorted(flash_models, reverse=True) + sorted(lite_models, reverse=True)
+        _CACHED_GEMINI_MODELS = discovered[:5]
         return list(_CACHED_GEMINI_MODELS)
     except Exception:
         return []
@@ -269,28 +274,36 @@ def _run_gemini(
     req: AgentAskRequest,
     course_code: str,
     tool_executor: Callable[[str, dict[str, Any]], Any],
+    batch_context: Optional[str] = None,
 ) -> Optional[AgentAskResponse]:
     global _LAST_LLM_ERROR
-    payload_base: dict[str, Any] = {
-        "systemInstruction": {"parts": [{"text": _build_system_prompt(req, course_code)}]},
-        "tools": [{"functionDeclarations": _gemini_tool_declarations()}],
-        "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1400},
-    }
+    sys_prompt = _build_system_prompt(req, course_code, batch_context=batch_context)
+    decls = _gemini_tool_declarations()
 
     errors: list[str] = []
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(timeout=22.0) as client:
         candidate_models: list[str] = []
         if os.environ.get("QT06_LLM_MODEL", "").strip():
             candidate_models.append(cfg["model"])
         for m in _discover_gemini_models(client, cfg):
             if m not in candidate_models:
                 candidate_models.append(m)
-        for fb in ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+        for fb in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
             if fb not in candidate_models:
                 candidate_models.append(fb)
 
-        for model_name in candidate_models[:5]:
+        for model_name in candidate_models[:3]:
             url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
+            gen_cfg: dict[str, Any] = {"temperature": 0.25, "maxOutputTokens": 1100}
+            if "2.5" in model_name:
+                # Disable long thinking delay so free-tier responses return in ~2-4s
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            payload_base: dict[str, Any] = {
+                "systemInstruction": {"parts": [{"text": sys_prompt}]},
+                "tools": [{"functionDeclarations": decls}],
+                "generationConfig": gen_cfg,
+            }
+
             contents: list[dict[str, Any]] = []
             for turn in req.history[-8:]:
                 role = "model" if turn.role == "assistant" else "user"
@@ -301,8 +314,13 @@ def _run_gemini(
             data: dict[str, Any] = {}
             failed_model = False
 
-            for _ in range(4):
-                resp = client.post(url, json={**payload_base, "contents": contents})
+            for _ in range(3):
+                try:
+                    resp = client.post(url, json={**payload_base, "contents": contents})
+                except Exception as exc:
+                    errors.append(f"{model_name} {type(exc).__name__}: {str(exc)[:100]}")
+                    failed_model = True
+                    break
                 if resp.status_code >= 400:
                     try:
                         err_msg = resp.json().get("error", {}).get("message", resp.text[:160])
@@ -458,6 +476,7 @@ def try_run_llm_agent(
     req: AgentAskRequest,
     course_code: str,
     tool_executor: Callable[[str, dict[str, Any]], Any],
+    batch_context: Optional[str] = None,
 ) -> Optional[AgentAskResponse]:
     """Run real LLM with function calling when an API key is configured; returns None to trigger fallback."""
     global _LAST_LLM_ERROR
@@ -466,7 +485,7 @@ def try_run_llm_agent(
         return None
     try:
         if cfg["provider"] == "gemini":
-            return _run_gemini(cfg, req, course_code, tool_executor)
+            return _run_gemini(cfg, req, course_code, tool_executor, batch_context=batch_context)
         return _run_openai_compat(cfg, req, course_code, tool_executor)
     except Exception as exc:
         _LAST_LLM_ERROR = f"{type(exc).__name__}: {str(exc)[:200]}"

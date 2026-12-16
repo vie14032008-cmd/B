@@ -110,10 +110,33 @@ def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> Age
     course_code = req.course_code or detect_course_in_text(q) or (batch["course_code"] if batch else "CMP6086")
 
     # 0. Prefer real tool-calling LLM (Gemini / Groq / OpenAI-compatible) when API key is configured
+    batch_context: Optional[str] = None
+    if batch is not None:
+        ins = compute_batch_ai_insights(batch)
+        clos_raw = batch.get("summary", {}).get("clos", {})
+        clo_list = list(clos_raw.values()) if isinstance(clos_raw, dict) else list(clos_raw)
+        clo_str = ", ".join(f"{c['clo_code']}={c['rate_pct']}% ({c['conclusion']})" for c in clo_list)
+        risk_str = "; ".join(
+            f"{s['student_id']} {s['full_name']} (QT={s['calc_qt']}, CK={s['calc_ck']}, HP={s['calc_total']}, {s['letter_grade']}, rủi ro {s['risk_score']}/100: {', '.join(s['reasons'][:2])})"
+            for s in ins["at_risk_students"][:8]
+        ) or "Không có"
+        out_str = "; ".join(
+            f"{o['student_id']} {o['full_name']} ({o['explanation']})"
+            for o in ins["outliers"][:5]
+        ) or "Không có"
+        batch_context = (
+            f"- Học phần: {batch['course_code']} – {batch.get('course_name', '')} | Lớp: {batch.get('class_code', '')} | Tổng SV: {ins['total_students']} | ĐTB: {batch.get('summary', {}).get('average_score', 0)}\n"
+            f"- Tỉ lệ đạt CLO (chuẩn 70%): {clo_str}\n"
+            f"- Phân nhóm rủi ro: Cao={ins['high_risk_count']}, Theo dõi={ins['medium_risk_count']}, An toàn={ins['safe_count']}\n"
+            f"- SV cần hỗ trợ: {risk_str}\n"
+            f"- Điểm bất thường QT-CK/Z-score: {out_str}"
+        )
+
     llm_resp = try_run_llm_agent(
         req=req,
         course_code=course_code,
         tool_executor=lambda name, fargs: _dispatch_tool(name, fargs, req, course_code, db_path=db_path),
+        batch_context=batch_context,
     )
     if llm_resp is not None:
         return llm_resp

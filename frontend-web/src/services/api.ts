@@ -654,16 +654,20 @@ export class Qt06ApiClient {
     history?: Array<{ role: "user" | "assistant"; content: string }>
   ): Promise<ApiResult<AgentAskResponse>> {
     try {
-      const res = await this.request<AgentAskResponse>("/api/v1/agent/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          batch_id: batchId ? Number(batchId) : null,
-          course_code: activeBatch?.course_code ?? null,
-          question,
-          history: (history ?? []).slice(-8),
-        }),
-      });
+      const res = await this.request<AgentAskResponse>(
+        "/api/v1/agent/ask",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            batch_id: batchId ? Number(batchId) : null,
+            course_code: activeBatch?.course_code ?? null,
+            question,
+            history: (history ?? []).slice(-8),
+          }),
+        },
+        45000
+      );
       return { data: res.json, metric: res.metric };
     } catch {
       return {
