@@ -255,14 +255,29 @@ def _discover_gemini_models(client: httpx.Client, cfg: dict[str, str]) -> list[s
                 continue
             raw_name = str(m.get("name") or "")
             short = raw_name.removeprefix("models/")
-            if not short or any(x in short for x in ("embedding", "tts", "image", "audio", "preview", "exp")):
+            if not short or any(
+                x in short
+                for x in (
+                    "embedding",
+                    "tts",
+                    "image",
+                    "audio",
+                    "preview",
+                    "exp",
+                    "omni",
+                    "live",
+                    "robotics",
+                    "computer",
+                    "learnlm",
+                )
+            ):
                 continue
             if "flash-lite" in short:
                 lite_models.append(short)
             elif "flash" in short:
                 flash_models.append(short)
-        # Prefer fast flash-lite and stable flash models
-        discovered = sorted(flash_models, reverse=True) + sorted(lite_models, reverse=True)
+        # Prefer fast, high-free-quota flash-lite & stable numbered flash models first
+        discovered = sorted(lite_models, reverse=True) + sorted(flash_models, reverse=True)
         _CACHED_GEMINI_MODELS = discovered[:5]
         return list(_CACHED_GEMINI_MODELS)
     except Exception:
@@ -285,18 +300,18 @@ def _run_gemini(
         candidate_models: list[str] = []
         if os.environ.get("QT06_LLM_MODEL", "").strip():
             candidate_models.append(cfg["model"])
+        for fb in ("gemini-2.5-flash-lite", "gemini-2.5-flash"):
+            if fb not in candidate_models:
+                candidate_models.append(fb)
         for m in _discover_gemini_models(client, cfg):
             if m not in candidate_models:
                 candidate_models.append(m)
-        for fb in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
-            if fb not in candidate_models:
-                candidate_models.append(fb)
 
-        for model_name in candidate_models[:3]:
+        for model_name in candidate_models[:4]:
             url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
             gen_cfg: dict[str, Any] = {"temperature": 0.25, "maxOutputTokens": 1100}
-            if "2.5" in model_name:
-                # Disable long thinking delay so free-tier responses return in ~2-4s
+            if "2.5" in model_name or "latest" in model_name:
+                # Disable long thinking delay so free-tier responses return in ~1-3s
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
             payload_base: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": sys_prompt}]},
