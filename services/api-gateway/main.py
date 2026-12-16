@@ -56,6 +56,7 @@ from services.shared.db import (  # noqa: E402
 from services.shared.schemas import (  # noqa: E402
     AgentAskRequest,
     AgentAskResponse,
+    BatchAiInsightsDTO,
     CourseInferResponse,
     CoursePreset,
     IngestionResult,
@@ -981,6 +982,43 @@ async def agent_ask(
 
     _, _, _, agt_mod = _get_embedded_modules()
     return await asyncio.to_thread(agt_mod.run_agent_query, scoped_req)
+
+
+@app.get("/api/v1/agent/status")
+async def agent_status(user: UserDTO = Depends(get_current_user)):
+    if _service_mode() == "distributed":
+        urls = _service_urls()
+        client = _get_http_client()
+        resp = await client.get(f"{urls['agent']}/health")
+        if resp.status_code < 400:
+            return resp.json()
+    _, _, _, agt_mod = _get_embedded_modules()
+    return agt_mod.health()
+
+
+@app.get("/api/v1/batches/{batch_id}/ai-insights", response_model=BatchAiInsightsDTO)
+async def batch_ai_insights(
+    batch_id: int,
+    user: UserDTO = Depends(get_current_user),
+):
+    detail = await asyncio.to_thread(get_batch_detail, batch_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
+    assert_batch_access(user, detail)
+
+    if _service_mode() == "distributed":
+        urls = _service_urls()
+        client = _get_http_client()
+        resp = await client.get(f"{urls['agent']}/insights/{batch_id}")
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=resp.status_code, detail=resp.text)
+        return BatchAiInsightsDTO(**resp.json())
+
+    _, _, _, agt_mod = _get_embedded_modules()
+    res = await asyncio.to_thread(agt_mod.get_batch_ai_insights, batch_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
+    return res
 
 
 @app.get("/api/v1/events/stream")

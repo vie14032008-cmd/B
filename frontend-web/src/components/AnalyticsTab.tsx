@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Box,
@@ -27,11 +27,13 @@ import {
   Download,
   InfoCircle,
   LockLocked,
+  Sparkles,
 } from "@wix/wix-ui-icons-common";
-import type { BatchDetailDTO, CalculatedStudentDTO } from "../types/qt06";
+import type { BatchAiInsightsDTO, BatchDetailDTO, CalculatedStudentDTO } from "../types/qt06";
 
 interface AnalyticsTabProps {
   batch: BatchDetailDTO | null;
+  aiInsights?: BatchAiInsightsDTO | null;
   busy: boolean;
   exportingKind?: string | null;
   onReconcile: (
@@ -47,6 +49,7 @@ interface AnalyticsTabProps {
   onFinalize: (batchId: number | string) => Promise<void>;
   onExport: (batchId: number | string, kind: string) => Promise<void>;
   onGoWorkspace: () => void;
+  onAskAiWithPrompt?: (prompt: string) => void;
 }
 
 const EXPORT_BUTTONS: Array<{ kind: string; label: string; primary?: boolean }> = [
@@ -76,12 +79,14 @@ function getBatchStatusBadgeLabel(status: string): string {
 
 export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   batch,
+  aiInsights = null,
   busy,
   exportingKind = null,
   onReconcile,
   onFinalize,
   onExport,
   onGoWorkspace,
+  onAskAiWithPrompt,
 }) => {
   const PAGE_SIZE = 50;
   const [filterMode, setFilterMode] = useState<"all" | "discrepancy">("all");
@@ -94,6 +99,19 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   const [customVal, setCustomVal] = useState("");
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
+  const tableSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const jumpToDiscrepancies = () => {
+    setFilterMode("discrepancy");
+    setPageIndex(0);
+    requestAnimationFrame(() => {
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      tableSectionRef.current?.scrollIntoView({
+        behavior: reduce ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  };
 
   const cloList = useMemo(() => {
     if (!batch) return [];
@@ -423,6 +441,18 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         </SectionHelper>
       )}
 
+      {batch.summary.discrepancy_count > 0 && batch.status !== "finalized" && (
+        <SectionHelper
+          skin="warning"
+          title={`Còn ${batch.summary.discrepancy_count} sinh viên có điểm chênh lệch cần đối soát trước khi chốt`}
+          actionText="Đi tới dòng lệch"
+          onAction={jumpToDiscrepancies}
+          fullWidth
+        >
+          Hệ thống đã đánh dấu sẵn các dòng có khác biệt giữa điểm tính lại và tệp Excel giảng viên để bạn duyệt nhanh.
+        </SectionHelper>
+      )}
+
       {/* KPI StatisticsWidget */}
       <Card hideOverflow>
         <div className="qt06-table-scroll">
@@ -458,16 +488,16 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         <Card>
           <Card.Header
             title="Mức độ Đạt Chuẩn Đầu Ra (Ngưỡng ≥ 70%)"
-            subtitle="Mỗi sinh viên cần đạt ≥ 60% điểm tối đa CLO; lớp đạt chuẩn khi ≥ 70% SV đạt"
+            subtitle="Mỗi sinh viên cần đạt ≥ 60% điểm tối đa CLO; vạch dọc đánh dấu chuẩn lớp 70%"
           />
           <Card.Divider />
           <Card.Content>
-            <Box direction="vertical" gap="SP3">
+            <Box direction="vertical" gap="SP4">
               {cloList.map((clo) => {
                 const meets = clo.rate_pct >= 70;
                 return (
-                  <Box key={clo.clo_code} direction="vertical" gap="SP1">
-                    <Box direction="horizontal" align="space-between" verticalAlign="middle">
+                  <Box key={clo.clo_code} direction="vertical" gap="SP2">
+                    <Box direction="horizontal" align="space-between" verticalAlign="middle" gap="SP1" flexWrap="wrap">
                       <Text size="small" weight="bold">
                         {clo.clo_code} (Max {clo.max_point}đ · Ngưỡng SV ≥{clo.threshold_point}đ)
                       </Text>
@@ -475,12 +505,15 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                         {clo.passed}/{clo.sample_size} SV ({clo.rate_pct}%) · {clo.conclusion}
                       </Badge>
                     </Box>
-                    <LinearProgressBar
-                      value={clo.rate_pct}
-                      max={100}
-                      skin={meets ? "success" : "warning"}
-                      showProgressIndication
-                    />
+                    <div className="qt06-clo-bar-wrap">
+                      <span className="qt06-clo-threshold-70" aria-hidden="true" />
+                      <LinearProgressBar
+                        value={clo.rate_pct}
+                        max={100}
+                        skin={meets ? "success" : "warning"}
+                        showProgressIndication
+                      />
+                    </div>
                   </Box>
                 );
               })}
@@ -491,51 +524,224 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         <Card>
           <Card.Header
             title="Phân bố Điểm Chữ Học Phần (A .. F)"
-            subtitle="Tự động quy đổi thang điểm chữ theo quy chế đào tạo"
+            subtitle="Biểu đồ trực quan & tỉ lệ quy đổi thang điểm chữ theo quy chế đào tạo"
           />
           <Card.Divider />
           <Card.Content>
-            <Box direction="vertical" gap="SP2">
-              {gradeOrder.map((g) => {
-                const cnt = batch.summary.grade_distribution[g] ?? 0;
-                const pct = Math.round((cnt / totalDistCount) * 100);
-                return (
-                  <Box
-                    key={g}
-                    direction="horizontal"
-                    verticalAlign="middle"
-                    gap="SP2"
-                  >
-                    <Box width="44px">
-                      <Badge
-                        size="small"
-                        skin={g.startsWith("F") ? "danger" : g === "A" ? "success" : "neutralStandard"}
-                        uppercase={false}
-                      >
-                        {g}
-                      </Badge>
-                    </Box>
-                    <Box flexGrow={1}>
-                      <LinearProgressBar
-                        value={pct}
-                        max={100}
-                        skin={g.startsWith("F") ? "warning" : "standard"}
+            <Box direction="vertical" gap="SP3">
+              <div
+                className="qt06-grade-chart"
+                role="img"
+                aria-label={`Biểu đồ phân bố điểm chữ: ${gradeOrder
+                  .map((g) => `${g} ${batch.summary.grade_distribution[g] ?? 0} SV`)
+                  .join(", ")}`}
+              >
+                {gradeOrder.map((g) => {
+                  const cnt = batch.summary.grade_distribution[g] ?? 0;
+                  const maxCnt = Math.max(
+                    1,
+                    ...gradeOrder.map((code) => batch.summary.grade_distribution[code] ?? 0)
+                  );
+                  const barHeight = cnt === 0 ? 4 : Math.max(10, Math.round((cnt / maxCnt) * 68));
+                  const barClass =
+                    cnt === 0
+                      ? "is-zero"
+                      : g.startsWith("F")
+                        ? "is-fail"
+                        : g === "A" || g === "B+"
+                          ? "is-high"
+                          : "";
+                  return (
+                    <div key={g} className="qt06-grade-col" title={`${g}: ${cnt} SV`}>
+                      <span className="qt06-grade-col__cnt">{cnt}</span>
+                      <span
+                        className={`qt06-grade-col__bar ${barClass}`}
+                        style={{ height: `${barHeight}px` }}
                       />
+                      <span className="qt06-grade-col__lbl">{g}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <Box direction="vertical" gap="SP1">
+                {gradeOrder.map((g) => {
+                  const cnt = batch.summary.grade_distribution[g] ?? 0;
+                  const pct = Math.round((cnt / totalDistCount) * 100);
+                  return (
+                    <Box
+                      key={g}
+                      direction="horizontal"
+                      verticalAlign="middle"
+                      gap="SP2"
+                    >
+                      <Box width="44px">
+                        <Badge
+                          size="small"
+                          skin={g.startsWith("F") ? "danger" : g === "A" ? "success" : "neutralStandard"}
+                          uppercase={false}
+                        >
+                          {g}
+                        </Badge>
+                      </Box>
+                      <Box flexGrow={1}>
+                        <LinearProgressBar
+                          value={pct}
+                          max={100}
+                          skin={g.startsWith("F") ? "warning" : "standard"}
+                        />
+                      </Box>
+                      <Box width="86px">
+                        <Text size="tiny">
+                          {cnt} SV ({pct}%)
+                        </Text>
+                      </Box>
                     </Box>
-                    <Box width="86px">
-                      <Text size="tiny">
-                        {cnt} SV ({pct}%)
-                      </Text>
-                    </Box>
-                  </Box>
-                );
-              })}
+                  );
+                })}
+              </Box>
             </Box>
           </Card.Content>
         </Card>
       </div>
 
+      {/* AI Risk Clustering, Statistical Outliers & Pearson Correlation Card */}
+      {aiInsights && (
+        <Card>
+          <Card.Header
+            title="AI Phân tích Rủi ro, Điểm bất thường & Tương quan CLO"
+            subtitle={aiInsights.headline}
+            suffix={
+              <Box direction="horizontal" gap="SP1" verticalAlign="middle" flexWrap="wrap">
+                <Badge skin={aiInsights.llm_available ? "success" : "premium"} uppercase={false}>
+                  {aiInsights.llm_available
+                    ? `LLM: ${aiInsights.llm_model || aiInsights.llm_provider}`
+                    : "AI Thống kê Nội bộ (Z-score · Pearson)"}
+                </Badge>
+                {onAskAiWithPrompt && (
+                  <Button
+                    size="small"
+                    priority="secondary"
+                    prefixIcon={<Sparkles />}
+                    onClick={() =>
+                      onAskAiWithPrompt(
+                        `Phân tích sâu rủi ro sinh viên yếu, điểm bất thường Z-score của lớp ${batch.course_code} (${batch.class_code}) và đề xuất kế hoạch phụ đạo 2 tuần.`
+                      )
+                    }
+                  >
+                    Nhờ Trợ lý AI soạn phụ đạo
+                  </Button>
+                )}
+              </Box>
+            }
+          />
+          <Card.Divider />
+          <Card.Content>
+            <Box direction="vertical" gap="SP3">
+              {/* 4-tier Risk & Outlier Summary Strip */}
+              <Box direction="horizontal" gap="SP2" flexWrap="wrap" verticalAlign="middle">
+                <Badge skin={aiInsights.high_risk_count > 0 ? "danger" : "neutralLight"} uppercase={false}>
+                  Nguy cơ cao: {aiInsights.high_risk_count} SV
+                </Badge>
+                <Badge skin={aiInsights.medium_risk_count > 0 ? "warning" : "neutralLight"} uppercase={false}>
+                  Cần theo dõi: {aiInsights.medium_risk_count} SV
+                </Badge>
+                <Badge skin="success" uppercase={false}>
+                  An toàn: {aiInsights.safe_count} SV
+                </Badge>
+                <Badge skin={aiInsights.outlier_count > 0 ? "warningLight" : "neutralLight"} uppercase={false}>
+                  Bất thường QT–CK / Z-score: {aiInsights.outlier_count} SV
+                </Badge>
+              </Box>
+
+              <div className="qt06-grid-2col">
+                {/* At-risk students */}
+                <Box direction="vertical" gap="SP2" padding="SP2" backgroundColor="D70" borderRadius="8px">
+                  <Text size="small" weight="bold">
+                    Nhóm Sinh viên Cần Ưu tiên Hỗ trợ ({aiInsights.at_risk_students.length})
+                  </Text>
+                  {aiInsights.at_risk_students.length === 0 ? (
+                    <Text size="tiny" secondary>
+                      Không có sinh viên nào thuộc nhóm nguy cơ cao hoặc cần theo dõi.
+                    </Text>
+                  ) : (
+                    <Box direction="vertical" gap="SP1">
+                      {aiInsights.at_risk_students.slice(0, 5).map((st) => (
+                        <Box
+                          key={st.student_id}
+                          direction="horizontal"
+                          align="space-between"
+                          verticalAlign="middle"
+                          gap="SP1"
+                          flexWrap="wrap"
+                        >
+                          <Text size="tiny">
+                            <strong>{st.student_id}</strong> {st.full_name} — {st.reasons.slice(0, 2).join("; ")}
+                          </Text>
+                          <Badge
+                            size="tiny"
+                            skin={st.risk_level === "high" ? "danger" : "warning"}
+                            uppercase={false}
+                          >
+                            Rủi ro {st.risk_score}/100
+                          </Badge>
+                        </Box>
+                      ))}
+                    </Box>
+                  )}
+                </Box>
+
+                {/* Bottleneck criteria + Outliers */}
+                <Box direction="vertical" gap="SP2" padding="SP2" backgroundColor="D70" borderRadius="8px">
+                  <Text size="small" weight="bold">
+                    Tương quan Tiêu chí ↔ Điểm HP (Pearson r) &amp; Bất thường
+                  </Text>
+                  {aiInsights.criterion_impacts.length > 0 && (
+                    <Box direction="horizontal" gap="SP1" flexWrap="wrap">
+                      {aiInsights.criterion_impacts.slice(0, 5).map((c) => (
+                        <Badge
+                          key={c.criterion_code}
+                          size="tiny"
+                          skin={c.avg_pct < 60 ? "danger" : c.avg_pct < 75 ? "warning" : "neutralStandard"}
+                          uppercase={false}
+                        >
+                          {c.criterion_code}: TB {c.avg_pct}% · r={c.pearson_r >= 0 ? `+${c.pearson_r}` : c.pearson_r}
+                        </Badge>
+                      ))}
+                    </Box>
+                  )}
+                  {aiInsights.outliers.length > 0 ? (
+                    <Box direction="vertical" gap="SP1">
+                      {aiInsights.outliers.slice(0, 3).map((o) => (
+                        <Text key={o.student_id} size="tiny">
+                          • <strong>{o.student_id}</strong> ({o.full_name}): {o.explanation}
+                        </Text>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Text size="tiny" secondary>
+                      Không phát hiện điểm lệch QT–CK bất thường hoặc ngoại lai Z-score.
+                    </Text>
+                  )}
+                </Box>
+              </div>
+
+              {aiInsights.recommendations.length > 0 && (
+                <Box direction="vertical" gap="SP1">
+                  {aiInsights.recommendations.map((rec, i) => (
+                    <Text key={i} size="tiny" secondary>
+                      • {rec}
+                    </Text>
+                  ))}
+                </Box>
+              )}
+            </Box>
+          </Card.Content>
+        </Card>
+      )}
+
       {/* Student Score Table + Filter + Source Cell Traceability */}
+      <div ref={tableSectionRef}>
       <Card hideOverflow>
         <Table data={visibleStudents} columns={studentColumns}>
           <TableToolbar>
@@ -632,6 +838,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           )}
         </Table>
       </Card>
+      </div>
 
       {/* Reconciliation Decision History */}
       {batch.decisions.length > 0 && (

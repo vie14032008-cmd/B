@@ -245,10 +245,16 @@ class LoginResponse(BaseModel):
     user: UserDTO
 
 
+class AgentChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1)
+
+
 class AgentAskRequest(BaseModel):
     batch_id: Optional[int] = None
     course_code: Optional[str] = None
     question: str = Field(..., min_length=1)
+    history: list[AgentChatTurn] = Field(default_factory=list)
     user_role: str = "lecturer"
     username: str = ""
     department_code: str = ""
@@ -265,3 +271,59 @@ class AgentAskResponse(BaseModel):
     answer: str
     tool_traces: list[AgentToolTrace] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
+    engine_mode: str = "deterministic-offline"
+    model_name: Optional[str] = None
+
+
+class AtRiskStudentDTO(BaseModel):
+    student_id: str
+    full_name: str
+    risk_level: Literal["high", "medium", "safe"]
+    risk_score: int
+    calc_qt: Optional[float] = None
+    calc_ck: Optional[float] = None
+    calc_total: Optional[float] = None
+    letter_grade: str = ""
+    failed_clos: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+
+class StatisticalOutlierDTO(BaseModel):
+    student_id: str
+    full_name: str
+    outlier_type: str
+    calc_qt: Optional[float] = None
+    calc_ck: Optional[float] = None
+    calc_total: Optional[float] = None
+    qt_ck_gap: Optional[float] = None
+    z_score: float = 0.0
+    explanation: str
+
+
+class CriterionImpactDTO(BaseModel):
+    criterion_code: str
+    avg_score: float
+    max_score: float
+    avg_pct: float
+    pearson_r: float
+    below_60_count: int
+    sample_size: int
+
+
+class BatchAiInsightsDTO(BaseModel):
+    batch_id: int
+    course_code: str
+    class_code: str
+    total_students: int
+    high_risk_count: int
+    medium_risk_count: int
+    safe_count: int
+    outlier_count: int
+    headline: str
+    at_risk_students: list[AtRiskStudentDTO] = Field(default_factory=list)
+    outliers: list[StatisticalOutlierDTO] = Field(default_factory=list)
+    criterion_impacts: list[CriterionImpactDTO] = Field(default_factory=list)
+    recommendations: list[str] = Field(default_factory=list)
+    llm_available: bool = False
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None

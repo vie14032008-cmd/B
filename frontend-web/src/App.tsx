@@ -15,7 +15,9 @@ import { apiClient } from "./services/api";
 import { OFFLINE_COURSES } from "./data/offlineFallback";
 import hutechLogoUrl from "./assets/hutech-logo.png";
 import type {
+  AgentChatTurn,
   AuthUser,
+  BatchAiInsightsDTO,
   BatchDetailDTO,
   BatchListItemDTO,
   CourseCode,
@@ -61,6 +63,8 @@ export const App: React.FC = () => {
   const [selectedCourseCode, setSelectedCourseCode] = useState<CourseCode>("CMP6086");
   const [batches, setBatches] = useState<BatchListItemDTO[]>([]);
   const [activeBatch, setActiveBatch] = useState<BatchDetailDTO | null>(null);
+  const [aiInsights, setAiInsights] = useState<BatchAiInsightsDTO | null>(null);
+  const [pendingAgentPrompt, setPendingAgentPrompt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [exportingKind, setExportingKind] = useState<string | null>(null);
   const sseDebounceRef = useRef<number | null>(null);
@@ -69,6 +73,25 @@ export const App: React.FC = () => {
     skin: "success" | "warning" | "danger" | "standard";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!user || !activeBatch?.id) {
+      setAiInsights(null);
+      return;
+    }
+    let cancelled = false;
+    apiClient
+      .getBatchAiInsights(Number(activeBatch.id))
+      .then((res) => {
+        if (!cancelled) setAiInsights(res.data);
+      })
+      .catch(() => {
+        if (!cancelled) setAiInsights(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeBatch?.id, activeBatch?.status]);
 
   const loadScopedWorkspace = useCallback(async (currentUser: AuthUser) => {
     setBusy(true);
@@ -409,13 +432,15 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleAskAgent = async (question: string) => {
+  const handleAskAgent = async (question: string, history: AgentChatTurn[]) => {
     setBusy(true);
     try {
-      const res = await apiClient.askAgent(question, activeBatch?.id, activeBatch);
+      const res = await apiClient.askAgent(question, activeBatch?.id, activeBatch, history);
       return {
         answer: res.data.answer,
         tool_traces: res.data.tool_traces,
+        engine_mode: res.data.engine_mode,
+        model_name: res.data.model_name,
       };
     } finally {
       setBusy(false);
@@ -481,8 +506,15 @@ export const App: React.FC = () => {
 
   const unitLabel = user.department_name || user.faculty_name || "HUTECH";
 
+  const isWorkflowTab = activeTabId === 2 || activeTabId === 3 || activeTabId === 4;
+  const step1Done = Boolean(activeBatch);
+  const step2Done = Boolean(activeBatch && activeBatch.status === "finalized");
+
   return (
     <div className="qt06-app-shell">
+      <a className="qt06-skip-link" href="#qt06-main">
+        Bỏ qua tới nội dung
+      </a>
       <Page height="100dvh" minWidth={0}>
         <Page.Headnote removePadding>
           <div className="qt06-hutech-brand-bar">
@@ -523,6 +555,20 @@ export const App: React.FC = () => {
                   {activeBatch.course_code} · {activeBatch.class_code} ({activeBatch.student_count} SV)
                 </Badge>
               )}
+              <Button
+                size="small"
+                priority={activeTabId === 5 ? "primary" : "secondary"}
+                onClick={() => setActiveTabId(5)}
+              >
+                Danh mục DKC
+              </Button>
+              <Button
+                size="small"
+                priority={activeTabId === 1 ? "primary" : "secondary"}
+                onClick={() => setActiveTabId(1)}
+              >
+                Giới thiệu
+              </Button>
               <Button size="small" priority="secondary" onClick={handleLogout}>
                 Đăng xuất
               </Button>
@@ -532,22 +578,64 @@ export const App: React.FC = () => {
 
         <Page.Tail>
           <Tabs
-            activeId={activeTabId}
+            activeId={isWorkflowTab ? activeTabId : undefined}
             type="compactSide"
             scrollOnOverflow
             onClick={(tab) => setActiveTabId(Number(tab.id))}
             items={[
-              { id: 1, title: "1. Giới thiệu" },
-              { id: 2, title: "2. Không gian GV" },
-              { id: 3, title: "3. Kết quả CLO" },
-              { id: 4, title: "4. Trợ lý AI" },
-              { id: 5, title: "5. Danh mục DKC" },
+              { id: 2, title: "1. Nhập & Tính điểm" },
+              { id: 3, title: "2. Kết quả & Xuất 8 file" },
+              { id: 4, title: "3. Trợ lý AI" },
             ]}
           />
         </Page.Tail>
 
         <Page.Content>
+          <main id="qt06-main" tabIndex={-1} aria-label="Nội dung chính">
           <Box direction="vertical" gap="SP3" paddingBottom="SP6">
+            {isWorkflowTab && (
+              <nav className="qt06-stepper" aria-label="Tiến trình QT06 3 bước">
+                <button
+                  type="button"
+                  className={`qt06-step ${activeTabId === 2 ? "is-active" : ""} ${step1Done ? "is-done" : ""}`}
+                  onClick={() => setActiveTabId(2)}
+                >
+                  <span className="qt06-step__num">{step1Done ? "✓" : "1"}</span>
+                  <span className="qt06-step__body">
+                    <strong>Tải file &amp; Tính CLO</strong>
+                    <span>{step1Done ? `Đã tải ${activeBatch?.course_code}` : "Tải Excel/ZIP hoặc chạy mẫu"}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`qt06-step ${activeTabId === 3 ? "is-active" : ""} ${step2Done ? "is-done" : ""}`}
+                  onClick={() => setActiveTabId(3)}
+                >
+                  <span className="qt06-step__num">{step2Done ? "✓" : "2"}</span>
+                  <span className="qt06-step__body">
+                    <strong>Đối soát &amp; Xuất 8 tệp</strong>
+                    <span>
+                      {step2Done
+                        ? "Đã chốt hồ sơ điểm"
+                        : activeBatch
+                          ? `${activeBatch.summary.discrepancy_count} chênh lệch · sẵn sàng xem`
+                          : "Kiểm tra CLO ≥ 70% & tải ZIP"}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`qt06-step ${activeTabId === 4 ? "is-active" : ""}`}
+                  onClick={() => setActiveTabId(4)}
+                >
+                  <span className="qt06-step__num">3</span>
+                  <span className="qt06-step__body">
+                    <strong>Kiểm toán &amp; Trợ lý AI</strong>
+                    <span>Hỏi lỗi công thức, soạn cải tiến</span>
+                  </span>
+                </button>
+              </nav>
+            )}
             <Suspense
               fallback={
                 <Box align="center" padding="SP6">
@@ -585,12 +673,17 @@ export const App: React.FC = () => {
               {activeTabId === 3 && (
                 <AnalyticsTab
                   batch={activeBatch}
+                  aiInsights={aiInsights}
                   busy={busy}
                   exportingKind={exportingKind}
                   onReconcile={handleReconcile}
                   onFinalize={handleFinalize}
                   onExport={handleExport}
                   onGoWorkspace={() => setActiveTabId(2)}
+                  onAskAiWithPrompt={(prompt) => {
+                    setPendingAgentPrompt(prompt);
+                    setActiveTabId(4);
+                  }}
                 />
               )}
 
@@ -599,6 +692,8 @@ export const App: React.FC = () => {
                   user={user}
                   activeBatch={activeBatch}
                   busy={busy}
+                  pendingPrompt={pendingAgentPrompt}
+                  onClearPendingPrompt={() => setPendingAgentPrompt(null)}
                   onAskAgent={handleAskAgent}
                 />
               )}
@@ -608,6 +703,7 @@ export const App: React.FC = () => {
               )}
             </Suspense>
           </Box>
+          </main>
         </Page.Content>
       </Page>
       {banner && (
