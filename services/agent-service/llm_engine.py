@@ -25,7 +25,7 @@ def get_llm_config() -> Optional[dict[str, str]]:
         return {
             "provider": "gemini",
             "api_key": gemini_key,
-            "model": os.environ.get("QT06_LLM_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+            "model": os.environ.get("QT06_LLM_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
             "base_url": os.environ.get(
                 "QT06_GEMINI_BASE_URL",
                 "https://generativelanguage.googleapis.com/v1beta",
@@ -300,19 +300,16 @@ def _run_gemini(
         candidate_models: list[str] = []
         if os.environ.get("QT06_LLM_MODEL", "").strip():
             candidate_models.append(cfg["model"])
-        for fb in ("gemini-2.5-flash-lite", "gemini-2.5-flash"):
+        for fb in ("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"):
             if fb not in candidate_models:
                 candidate_models.append(fb)
         for m in _discover_gemini_models(client, cfg):
-            if m not in candidate_models:
+            if m not in candidate_models and "2.5" not in m and "2.0" not in m:
                 candidate_models.append(m)
 
         for model_name in candidate_models[:4]:
             url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
             gen_cfg: dict[str, Any] = {"temperature": 0.25, "maxOutputTokens": 1100}
-            if "2.5" in model_name or "latest" in model_name:
-                # Disable long thinking delay so free-tier responses return in ~1-3s
-                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
             payload_base: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": sys_prompt}]},
                 "tools": [{"functionDeclarations": decls}],
@@ -332,6 +329,10 @@ def _run_gemini(
             for _ in range(3):
                 try:
                     resp = client.post(url, json={**payload_base, "contents": contents})
+                    if resp.status_code == 400 and "tools" in payload_base:
+                        # Retry once without tools if the model rejects tool declarations
+                        payload_no_tools = {k: v for k, v in payload_base.items() if k != "tools"}
+                        resp = client.post(url, json={**payload_no_tools, "contents": contents})
                 except Exception as exc:
                     errors.append(f"{model_name} {type(exc).__name__}: {str(exc)[:100]}")
                     failed_model = True
