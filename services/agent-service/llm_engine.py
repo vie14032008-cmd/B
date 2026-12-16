@@ -1,0 +1,360 @@
+"""Real LLM Function-Calling Engine for QT06 AI Assistant.
+
+Supports free-tier Google Gemini API (GEMINI_API_KEY) and Groq / OpenAI-compatible
+APIs (GROQ_API_KEY or OPENAI_API_KEY) using pure httpx with native tool-calling.
+Grading math stays 100% deterministic via tool execution; reasoning, diagnosis,
+and natural Vietnamese generation are performed by the real LLM.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+import httpx
+
+from services.shared.schemas import AgentAskRequest, AgentAskResponse, AgentToolTrace
+
+
+def get_llm_config() -> Optional[dict[str, str]]:
+    """Detect configured LLM provider from environment variables."""
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if gemini_key:
+        return {
+            "provider": "gemini",
+            "api_key": gemini_key,
+            "model": os.environ.get("QT06_LLM_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+            "base_url": os.environ.get(
+                "QT06_GEMINI_BASE_URL",
+                "https://generativelanguage.googleapis.com/v1beta",
+            ).rstrip("/"),
+        }
+
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if groq_key:
+        return {
+            "provider": "groq",
+            "api_key": groq_key,
+            "model": os.environ.get("QT06_LLM_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile",
+            "base_url": os.environ.get("QT06_LLM_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/"),
+        }
+
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if openai_key:
+        return {
+            "provider": "openai",
+            "api_key": openai_key,
+            "model": os.environ.get("QT06_LLM_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
+            "base_url": os.environ.get("QT06_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
+        }
+
+    return None
+
+
+TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "name": "analyze_class_ai_insights",
+        "description": "Phân tích sâu bằng AI/thống kê cho lớp học phần đang mở: phân nhóm sinh viên nguy cơ cao/trung bình/an toàn, phát hiện điểm lệch QT-CK hoặc ngoại lai Z-score, tính tương quan Pearson giữa từng bài kiểm tra và điểm tổng để chỉ ra điểm nghẽn CLO.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "batch_id": {"type": "integer", "description": "ID của đợt tính điểm (batch) hiện tại."}
+            },
+            "required": ["batch_id"],
+        },
+    },
+    {
+        "name": "verify_qt06_readiness",
+        "description": "Kiểm tra điều kiện chốt hồ sơ QT06 (8 tệp), danh sách CLO chưa đạt ngưỡng 70% và số sinh viên chưa đối soát.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "batch_id": {"type": "integer", "description": "ID của đợt tính điểm."}
+            },
+            "required": ["batch_id"],
+        },
+    },
+    {
+        "name": "audit_formula_anomalies",
+        "description": "Kiểm toán các lỗi công thức Excel ẩn (ví dụ tráo trọng số, lệch công thức giữa các dòng) và cảnh báo dữ liệu nguồn.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "batch_id": {"type": "integer", "description": "ID của đợt tính điểm."}
+            },
+            "required": ["batch_id"],
+        },
+    },
+    {
+        "name": "explain_discrepancy",
+        "description": "Giải thích chi tiết chênh lệch điểm giữa hệ thống QT06 và tệp Excel của giảng viên (sai số làm tròn MROUND 0.5, lỗi công thức, vắng thi).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "batch_id": {"type": "integer", "description": "ID của đợt tính điểm."},
+                "student_id": {"type": "string", "description": "Mã số sinh viên cụ thể (tùy chọn)."},
+            },
+            "required": ["batch_id"],
+        },
+    },
+    {
+        "name": "trace_student_clo",
+        "description": "Truy vết chi tiết điểm QT, CK, HP, điểm chữ và từng CLO về tận ô Excel nguồn của một sinh viên theo MSSV.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "batch_id": {"type": "integer", "description": "ID của đợt tính điểm."},
+                "student_id": {"type": "string", "description": "Mã số sinh viên cần truy vết."},
+            },
+            "required": ["batch_id", "student_id"],
+        },
+    },
+    {
+        "name": "draft_improvement_report",
+        "description": "Lấy dữ liệu chuẩn để soạn mục Phân tích kết quả & Giải pháp cải tiến QT06 cho Sổ theo dõi / BM06.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "batch_id": {"type": "integer", "description": "ID của đợt tính điểm."}
+            },
+            "required": ["batch_id"],
+        },
+    },
+    {
+        "name": "summarize_scope_governance",
+        "description": "Tổng hợp tiến độ nộp hồ sơ QT06, các lớp có CLO dưới chuẩn 70% và điểm nghẽn trong đúng phạm vi quản lý (Giảng viên / Bộ môn / Khoa / Toàn trường).",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
+        "name": "inspect_course_rules",
+        "description": "Xem quy tắc tính CLO, trọng số QT/CK và danh sách tiêu chí đánh giá của một mã học phần (ví dụ CMP6086, COS120, COS321, CMP1048).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "course_code": {"type": "string", "description": "Mã học phần, ví dụ CMP6086."}
+            },
+            "required": ["course_code"],
+        },
+    },
+]
+
+
+def _build_system_prompt(req: AgentAskRequest, course_code: str) -> str:
+    return (
+        "Bạn là Trợ lý AI Chuyên gia Đảm bảo Chất lượng & Sư phạm của Trường Đại học Công nghệ TP.HCM (HUTECH · DKC), "
+        "phụ trách quy trình đánh giá Chuẩn đầu ra học phần (QT06).\n"
+        f"- Vai trò người dùng hiện tại: {req.user_role} (username={req.username}, department={req.department_code}, faculty={req.faculty_code}).\n"
+        f"- Ngữ cảnh lớp đang mở: batch_id={req.batch_id}, course_code={course_code}.\n"
+        "Nguyên tắc bắt buộc:\n"
+        "1. KHÔNG BAO GIỜ bịa số liệu, MSSV, tên sinh viên hay tỉ lệ CLO. Luôn gọi các công cụ (tools) để lấy dữ liệu chính xác từ hệ thống trước khi trả lời.\n"
+        "2. Trả lời bằng tiếng Việt tự nhiên, sắc sảo, cấu trúc rõ ràng (gạch đầu dòng ngắn gọn, in đậm ý chính). "
+        "Khi người dùng hỏi câu mở (ví dụ: phân tích nguyên nhân, đề xuất giáo án phụ đạo, viết email nhắc nhở sinh viên yếu, soạn nhận xét ĐBCL), "
+        "hãy kết hợp số liệu thật từ tools với tư duy sư phạm & phân tích chuyên sâu.\n"
+        "3. Hệ thống xuất trọn bộ 8 tệp chuẩn QT06 (5 Excel + 2 Word + 1 PDF).\n"
+        "4. Tôn trọng nghiêm ngặt phạm vi dữ liệu theo vai trò người dùng."
+    )
+
+
+def _summarize_tool_result(tool_name: str, result: Any) -> str:
+    if not isinstance(result, dict):
+        return str(result)[:140]
+    if "error" in result:
+        return str(result["error"])[:140]
+    if tool_name == "analyze_class_ai_insights":
+        return f"high_risk={result.get('high_risk_count', 0)}, outliers={result.get('outlier_count', 0)}"
+    if tool_name == "verify_qt06_readiness":
+        return f"ready_to_finalize={result.get('ready_to_finalize')}, failing_clos={len(result.get('clos_failing_70pct', []))}"
+    if tool_name == "audit_formula_anomalies":
+        return f"{result.get('anomaly_count', 0)} anomalies, {result.get('discrepancy_count', 0)} discrepancies"
+    if tool_name == "explain_discrepancy":
+        return f"Found {result.get('discrepancy_count', 0)} discrepancy items"
+    if tool_name == "trace_student_clo":
+        return f"Traced {result.get('full_name', '')} ({result.get('letter_grade', 'N/A')})"
+    if tool_name == "draft_improvement_report":
+        return f"Drafted report ({len(result.get('failed_clos', []))} CLOs < 70%)"
+    if tool_name == "summarize_scope_governance":
+        return f"{result.get('total_batches', 0)} classes ({result.get('finalized_count', 0)} finalized)"
+    if tool_name == "inspect_course_rules":
+        return f"{result.get('course_code', '')} ({len(result.get('clos', []))} CLOs)"
+    return "OK"
+
+
+def _run_gemini(
+    cfg: dict[str, str],
+    req: AgentAskRequest,
+    course_code: str,
+    tool_executor: Callable[[str, dict[str, Any]], Any],
+) -> Optional[AgentAskResponse]:
+    url = f"{cfg['base_url']}/models/{cfg['model']}:generateContent?key={cfg['api_key']}"
+    contents: list[dict[str, Any]] = []
+    for turn in req.history[-8:]:
+        role = "model" if turn.role == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": turn.content}]})
+    contents.append({"role": "user", "parts": [{"text": req.question.strip()}]})
+
+    payload_base: dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": _build_system_prompt(req, course_code)}]},
+        "tools": [{"functionDeclarations": TOOL_SPECS}],
+        "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1400},
+    }
+
+    traces: list[AgentToolTrace] = []
+    data: dict[str, Any] = {}
+
+    with httpx.Client(timeout=28.0) as client:
+        for _ in range(4):
+            resp = client.post(url, json={**payload_base, "contents": contents})
+            if resp.status_code >= 400:
+                return None
+            body = resp.json()
+            candidates = body.get("candidates") or []
+            if not candidates:
+                return None
+            model_content = candidates[0].get("content") or {}
+            parts = model_content.get("parts") or []
+            fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+            if not fn_calls:
+                text_parts = [p.get("text", "") for p in parts if "text" in p]
+                answer = "\n".join(t for t in text_parts if t.strip()).strip()
+                if not answer:
+                    return None
+                return AgentAskResponse(
+                    answer=answer,
+                    tool_traces=traces,
+                    data=data,
+                    engine_mode="llm:gemini",
+                    model_name=cfg["model"],
+                )
+
+            contents.append({"role": "model", "parts": parts})
+            fn_response_parts: list[dict[str, Any]] = []
+            for fc in fn_calls:
+                fname = fc.get("name", "")
+                fargs = fc.get("args") or {}
+                result = tool_executor(fname, fargs)
+                data[fname] = result
+                traces.append(
+                    AgentToolTrace(
+                        tool=fname,
+                        arguments=fargs,
+                        result_summary=_summarize_tool_result(fname, result),
+                    )
+                )
+                fn_response_parts.append(
+                    {
+                        "functionResponse": {
+                            "name": fname,
+                            "response": {"result": result},
+                        }
+                    }
+                )
+            contents.append({"role": "user", "parts": fn_response_parts})
+
+    return None
+
+
+def _run_openai_compat(
+    cfg: dict[str, str],
+    req: AgentAskRequest,
+    course_code: str,
+    tool_executor: Callable[[str, dict[str, Any]], Any],
+) -> Optional[AgentAskResponse]:
+    url = f"{cfg['base_url']}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {cfg['api_key']}",
+        "Content-Type": "application/json",
+    }
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": _build_system_prompt(req, course_code)},
+    ]
+    for turn in req.history[-8:]:
+        messages.append({"role": turn.role, "content": turn.content})
+    messages.append({"role": "user", "content": req.question.strip()})
+
+    oai_tools = [{"type": "function", "function": spec} for spec in TOOL_SPECS]
+    traces: list[AgentToolTrace] = []
+    data: dict[str, Any] = {}
+
+    with httpx.Client(timeout=28.0) as client:
+        for _ in range(4):
+            resp = client.post(
+                url,
+                headers=headers,
+                json={
+                    "model": cfg["model"],
+                    "messages": messages,
+                    "tools": oai_tools,
+                    "tool_choice": "auto",
+                    "temperature": 0.25,
+                    "max_tokens": 1400,
+                },
+            )
+            if resp.status_code >= 400:
+                return None
+            body = resp.json()
+            choices = body.get("choices") or []
+            if not choices:
+                return None
+            msg = choices[0].get("message") or {}
+            tool_calls = msg.get("tool_calls") or []
+            if not tool_calls:
+                answer = (msg.get("content") or "").strip()
+                if not answer:
+                    return None
+                return AgentAskResponse(
+                    answer=answer,
+                    tool_traces=traces,
+                    data=data,
+                    engine_mode=f"llm:{cfg['provider']}",
+                    model_name=cfg["model"],
+                )
+
+            messages.append(msg)
+            for tc in tool_calls:
+                fn = tc.get("function") or {}
+                fname = fn.get("name", "")
+                raw_args = fn.get("arguments") or "{}"
+                try:
+                    fargs = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except Exception:
+                    fargs = {}
+                result = tool_executor(fname, fargs)
+                data[fname] = result
+                traces.append(
+                    AgentToolTrace(
+                        tool=fname,
+                        arguments=fargs,
+                        result_summary=_summarize_tool_result(fname, result),
+                    )
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.get("id", fname),
+                        "content": json.dumps(result, ensure_ascii=False, default=str)[:8000],
+                    }
+                )
+
+    return None
+
+
+def try_run_llm_agent(
+    req: AgentAskRequest,
+    course_code: str,
+    tool_executor: Callable[[str, dict[str, Any]], Any],
+) -> Optional[AgentAskResponse]:
+    """Run real LLM with function calling when an API key is configured; returns None to trigger fallback."""
+    cfg = get_llm_config()
+    if cfg is None:
+        return None
+    try:
+        if cfg["provider"] == "gemini":
+            return _run_gemini(cfg, req, course_code, tool_executor)
+        return _run_openai_compat(cfg, req, course_code, tool_executor)
+    except Exception:
+        return None

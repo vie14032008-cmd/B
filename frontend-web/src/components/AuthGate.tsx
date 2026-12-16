@@ -326,16 +326,42 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
               <Box direction="vertical" gap="SP2" minWidth={0}>
                 <Box direction="vertical" align="center" gap="SP1" textAlign="center">
-                  <Text size="tiny" secondary>
-                    Trải nghiệm phân quyền 4 cấp ĐBCL ngay lập tức?
+                  <Text size="tiny" weight="bold">
+                    Đăng nhập nhanh 1 chạm (Dữ liệu mẫu HUTECH)
                   </Text>
+                  <Box direction="horizontal" gap="SP1" flexWrap="wrap" align="center">
+                    <Button
+                      size="tiny"
+                      priority="secondary"
+                      disabled={busy}
+                      onClick={() => void onLogin("gv_cmp6086", "demo1234")}
+                    >
+                      Giảng viên
+                    </Button>
+                    <Button
+                      size="tiny"
+                      priority="secondary"
+                      disabled={busy}
+                      onClick={() => void onLogin("tbm_khdl", "demo1234")}
+                    >
+                      Trưởng Bộ môn
+                    </Button>
+                    <Button
+                      size="tiny"
+                      priority="secondary"
+                      disabled={busy}
+                      onClick={() => void onLogin("admin", "admin1234")}
+                    >
+                      Phòng ĐBCL
+                    </Button>
+                  </Box>
                   <TextButton
                     size="tiny"
                     onClick={() => setShowQuickAccounts((v) => !v)}
                   >
                     {showQuickAccounts
-                      ? "Ẩn tài khoản mẫu"
-                      : "Dùng tài khoản mẫu theo cấp quản lý"}
+                      ? "Ẩn danh sách 6 tài khoản mẫu"
+                      : "Xem đủ 6 tài khoản mẫu theo 4 cấp quản lý"}
                   </TextButton>
                 </Box>
 

@@ -220,10 +220,71 @@ export interface AgentToolTrace {
   result_summary: string;
 }
 
+export interface AgentChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface AgentAskResponse {
   answer: string;
   tool_traces: AgentToolTrace[];
   data?: Record<string, unknown>;
+  engine_mode?: string;
+  model_name?: string | null;
+}
+
+export interface AtRiskStudentDTO {
+  student_id: string;
+  full_name: string;
+  risk_level: "high" | "medium" | "safe";
+  risk_score: number;
+  calc_qt?: number | null;
+  calc_ck?: number | null;
+  calc_total?: number | null;
+  letter_grade: string;
+  failed_clos: string[];
+  reasons: string[];
+}
+
+export interface StatisticalOutlierDTO {
+  student_id: string;
+  full_name: string;
+  outlier_type: string;
+  calc_qt?: number | null;
+  calc_ck?: number | null;
+  calc_total?: number | null;
+  qt_ck_gap?: number | null;
+  z_score: number;
+  explanation: string;
+}
+
+export interface CriterionImpactDTO {
+  criterion_code: string;
+  avg_score: number;
+  max_score: number;
+  avg_pct: number;
+  pearson_r: number;
+  below_60_count: number;
+  sample_size: number;
+}
+
+export interface BatchAiInsightsDTO {
+  batch_id: number;
+  course_code: string;
+  class_code: string;
+  total_students: number;
+  high_risk_count: number;
+  medium_risk_count: number;
+  safe_count: number;
+  outlier_count: number;
+  headline: string;
+  at_risk_students: AtRiskStudentDTO[];
+  outliers: StatisticalOutlierDTO[];
+  criterion_impacts: CriterionImpactDTO[];
+  recommendations: string[];
+  llm_available: boolean;
+  llm_provider?: string | null;
+  llm_model?: string | null;
 }
 
 export interface CourseInferResponse {

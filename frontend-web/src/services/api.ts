@@ -650,7 +650,8 @@ export class Qt06ApiClient {
   async askAgent(
     question: string,
     batchId?: number | string | null,
-    activeBatch?: BatchDetailDTO | null
+    activeBatch?: BatchDetailDTO | null,
+    history?: Array<{ role: "user" | "assistant"; content: string }>
   ): Promise<ApiResult<AgentAskResponse>> {
     try {
       const res = await this.request<AgentAskResponse>("/api/v1/agent/ask", {
@@ -660,6 +661,7 @@ export class Qt06ApiClient {
           batch_id: batchId ? Number(batchId) : null,
           course_code: activeBatch?.course_code ?? null,
           question,
+          history: (history ?? []).slice(-8),
         }),
       });
       return { data: res.json, metric: res.metric };
@@ -669,6 +671,13 @@ export class Qt06ApiClient {
         metric: { processTimeMs: 2.0, roundTripMs: 3, offline: true },
       };
     }
+  }
+
+  async getBatchAiInsights(batchId: number): Promise<ApiResult<import("../types/qt06").BatchAiInsightsDTO>> {
+    const res = await this.request<import("../types/qt06").BatchAiInsightsDTO>(
+      `/api/v1/batches/${batchId}/ai-insights`
+    );
+    return { data: res.json, metric: res.metric };
   }
 
   async getCatalogMajors(params?: {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Box,
@@ -11,15 +11,22 @@ import {
   TextButton,
 } from "@wix/design-system";
 import { AIChatbot, Send, Sparkles } from "@wix/wix-ui-icons-common";
-import type { AgentToolTrace, AuthUser, BatchDetailDTO } from "../types/qt06";
+import type { AgentChatTurn, AgentToolTrace, AuthUser, BatchDetailDTO } from "../types/qt06";
 
 interface AgentConsoleTabProps {
   user: AuthUser;
   activeBatch: BatchDetailDTO | null;
   busy: boolean;
-  onAskAgent: (question: string) => Promise<{
+  pendingPrompt?: string | null;
+  onClearPendingPrompt?: () => void;
+  onAskAgent: (
+    question: string,
+    history: AgentChatTurn[]
+  ) => Promise<{
     answer: string;
     tool_traces: AgentToolTrace[];
+    engine_mode?: string;
+    model_name?: string | null;
   }>;
 }
 
@@ -31,6 +38,7 @@ interface ChatMessage {
 }
 
 const TOOL_LABELS_VI: Record<string, string> = {
+  analyze_class_ai_insights: "AI Phân tích Rủi ro, Z-score & Tương quan Pearson",
   inspect_course_rules: "Tra cứu quy tắc & công thức học phần",
   audit_formula_anomalies: "Kiểm toán công thức & bất thường Excel",
   trace_student_clo: "Truy vết điểm CLO từng sinh viên",
@@ -62,16 +70,22 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
   user,
   activeBatch,
   busy,
+  pendingPrompt,
+  onClearPendingPrompt,
   onAskAgent,
 }) => {
   const [input, setInput] = useState("");
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [engineBadge, setEngineBadge] = useState<{ label: string; liveLlm: boolean }>({
+    label: "AI Phân tích & Kiểm toán QT06",
+    liveLlm: false,
+  });
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Xin chào! Tôi là Trợ lý Học vụ & Kiểm toán AI QT06 của HUTECH. Tôi hoạt động hoàn toàn theo phạm vi dữ liệu được phân quyền và luôn đối chiếu trực tiếp từ dữ liệu điểm đã kiểm toán và quy chế QT06/ĐBCL.",
+        "Xin chào! Tôi là Trợ lý AI QT06 của HUTECH. Tôi hỗ trợ hội thoại nhiều lượt, tự gọi 8 công cụ phân tích rủi ro/Z-score/kiểm toán công thức trên dữ liệu điểm thật để không bao giờ bịa số liệu.",
     },
   ]);
 
@@ -80,12 +94,12 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
       return {
         title: `Phạm vi Trưởng Bộ môn (${user.department_name || user.department_code || "Bộ môn"})`,
         summary:
-          "AI hỗ trợ tổng hợp tiến độ nộp hồ sơ của giảng viên trong bộ môn, phát hiện học phần có CLO < 70%, rà soát lỗi công thức bất thường và soạn nhận xét cải tiến Sổ theo dõi.",
+          "AI hỗ trợ tổng hợp tiến độ nộp hồ sơ của giảng viên trong bộ môn, phát hiện học phần có CLO < 70%, phân tích nhóm SV nguy cơ cao và soạn nhận xét cải tiến Sổ theo dõi.",
         prompts: [
+          "Phân tích rủi ro sinh viên yếu, điểm bất thường Z-score & đề xuất phụ đạo",
           "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
           "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
           "Kiểm toán công thức bất thường",
-          "Kiểm tra điều kiện chốt nộp Khoa",
         ],
       };
     }
@@ -95,8 +109,8 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
         summary:
           "AI hỗ trợ giám sát toàn bộ các lớp thuộc Khoa, thống kê tỷ lệ hoàn tất (Đã chốt sổ), chỉ ra các lớp có chênh lệch mở hoặc CLO dưới ngưỡng 70% để chỉ đạo khắc phục kịp thời.",
         prompts: [
+          "Phân tích rủi ro sinh viên yếu, điểm bất thường Z-score & đề xuất phụ đạo",
           "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
-          "Kiểm tra điều kiện chốt nộp Khoa",
           "Kiểm toán công thức bất thường",
           "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
         ],
@@ -106,11 +120,11 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
       return {
         title: "Phạm vi Phòng ĐBCL Toàn trường HUTECH (DKC)",
         summary:
-          "AI hỗ trợ kiểm định chất lượng liên Khoa, tổng hợp trạng thái hồ sơ QT06 toàn trường, kiểm toán tính nhất quán công thức Excel và kiểm tra chuẩn trước khi lưu trữ AUN-QA.",
+          "AI hỗ trợ kiểm định chất lượng liên Khoa, phân tích rủi ro & điểm ngoại lai thống kê, kiểm toán tính nhất quán công thức Excel và kiểm tra chuẩn trước khi lưu trữ AUN-QA.",
         prompts: [
+          "Phân tích rủi ro sinh viên yếu, điểm bất thường Z-score & đề xuất phụ đạo",
           "Báo cáo tiến độ & điểm nghẽn CLO < 70% theo phạm vi quản lý",
           "Kiểm toán công thức bất thường",
-          "Kiểm tra điều kiện chốt nộp Khoa",
           "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
         ],
       };
@@ -118,12 +132,12 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
     return {
       title: `Phạm vi Giảng viên (${user.full_name})`,
       summary:
-        "AI hỗ trợ bạn kiểm toán công thức bảng điểm cá nhân, truy vết điểm từng sinh viên, giải thích chênh lệch làm tròn App vs Excel, kiểm tra điều kiện Chốt (Finalize) và soạn đoạn Phân tích & Giải pháp cải tiến QT06.",
+        "AI hỗ trợ phân tích nhóm sinh viên nguy cơ cao, phát hiện điểm lệch QT–CK bất thường, kiểm toán công thức bảng điểm, truy vết điểm từng sinh viên và soạn đoạn Phân tích & Giải pháp cải tiến QT06.",
       prompts: [
+        "Phân tích rủi ro sinh viên yếu, điểm bất thường Z-score & đề xuất phụ đạo",
         "Soạn mục Phân tích kết quả & Giải pháp cải tiến cho Sổ theo dõi",
         "Kiểm toán công thức bất thường",
-        "Giải thích chênh lệch làm tròn App vs Excel trong lớp hiện tại",
-        "Kiểm tra điều kiện chốt nộp Khoa",
+        "CLO nào chưa đạt?",
       ],
     };
   }, [user]);
@@ -131,6 +145,10 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
   const sendQuestion = async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed || busy) return;
+    const history: AgentChatTurn[] = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content }));
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: "user",
@@ -138,7 +156,18 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
-    const res = await onAskAgent(trimmed);
+    const res = await onAskAgent(trimmed, history);
+    if (res.engine_mode?.startsWith("llm:")) {
+      setEngineBadge({
+        label: `AI LLM thật · ${res.model_name || res.engine_mode}`,
+        liveLlm: true,
+      });
+    } else {
+      setEngineBadge({
+        label: "AI Thống kê + Kiểm toán Xác định",
+        liveLlm: false,
+      });
+    }
     const botMsg: ChatMessage = {
       id: `a-${Date.now() + 1}`,
       role: "assistant",
@@ -147,6 +176,15 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
     };
     setMessages((prev) => [...prev, botMsg]);
   };
+
+  useEffect(() => {
+    if (pendingPrompt && pendingPrompt.trim() && !busy) {
+      const promptToRun = pendingPrompt;
+      onClearPendingPrompt?.();
+      void sendQuestion(promptToRun);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPrompt]);
 
   const toggleTrace = (msgId: string) => {
     setExpandedTraces((prev) => ({
@@ -164,15 +202,15 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
 
       <Card>
         <Card.Header
-          title="Trợ lý AI Kiểm toán & Soạn thảo QT06"
+          title="Trợ lý AI Kiểm toán & Phân tích Sư phạm QT06"
           subtitle={
             activeBatch
               ? `Ngữ cảnh lớp đang mở: ${activeBatch.course_code} · Lớp ${activeBatch.class_code} (${activeBatch.student_count} SV)`
               : "Chưa chọn lớp cụ thể — có thể hỏi tổng hợp theo phạm vi quản lý hoặc quy tắc học phần"
           }
           suffix={
-            <Badge skin="premium" uppercase={false}>
-              Kiểm toán Xác định · Zero-Hallucination
+            <Badge skin={engineBadge.liveLlm ? "success" : "premium"} uppercase={false}>
+              {engineBadge.label}
             </Badge>
           }
         />
@@ -203,6 +241,7 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
             <Divider />
 
             {/* Chat feed */}
+            <div role="log" aria-live="polite" aria-label="Hội thoại với Trợ lý AI QT06">
             <Box direction="vertical" gap="SP2" className="qt06-chat-scroll" padding="SP1">
               {messages.map((m) => {
                 const isExpanded = Boolean(expandedTraces[m.id]);
@@ -231,7 +270,20 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
                       <Box direction="vertical" gap="SP1">
                         <TextButton
                           size="tiny"
-                          onClick={() => toggleTrace(m.id)}
+                          onClick={(e) => {
+                            const willExpand = !isExpanded;
+                            toggleTrace(m.id);
+                            if (willExpand) {
+                              const btn = e.currentTarget;
+                              requestAnimationFrame(() => {
+                                const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                                btn.parentElement?.scrollIntoView({
+                                  behavior: reduce ? "auto" : "smooth",
+                                  block: "nearest",
+                                });
+                              });
+                            }
+                          }}
                         >
                           {isExpanded
                             ? `Ẩn nhật ký kiểm toán (${m.traces.length} bước)`
@@ -263,11 +315,13 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
                 );
               })}
             </Box>
+            </div>
 
             {/* Input bar */}
             <div className="qt06-agent-input-bar">
               <div className="qt06-agent-input-grow">
                 <Input
+                  ariaLabel="Câu hỏi cho trợ lý AI QT06"
                   placeholder="Nhập câu hỏi kiểm toán, soạn nhận xét cải tiến hoặc tổng hợp tiến độ..."
                   value={input}
                   onChange={(e) => setInput(e.target.value)}

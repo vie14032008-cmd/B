@@ -259,3 +259,231 @@ body,
     width: auto;
   }
 }
+
+/* ---- 3-step workflow progress strip ---- */
+.qt06-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.qt06-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #d9e2ec;
+  background: #ffffff;
+  color: #102a43;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.qt06-step:hover {
+  border-color: #0b7bc1;
+  background: #f8fbff;
+}
+
+.qt06-step.is-active {
+  border-color: #0063a7;
+  background: #eef6fc;
+  box-shadow: 0 0 0 1px rgba(0, 99, 167, 0.2);
+}
+
+.qt06-step__num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #334e68;
+}
+
+.qt06-step.is-active .qt06-step__num {
+  background: #0063a7;
+  color: #ffffff;
+}
+
+.qt06-step.is-done .qt06-step__num {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.qt06-step__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.qt06-step__body strong {
+  font-size: 13px;
+  line-height: 1.25;
+  color: #102a43;
+}
+
+.qt06-step__body span {
+  font-size: 11px;
+  line-height: 1.25;
+  color: #486581;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 720px) {
+  .qt06-stepper {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- CLO 70% vertical threshold marker ---- */
+.qt06-clo-bar-wrap {
+  position: relative;
+  padding-top: 2px;
+}
+
+.qt06-clo-threshold-70 {
+  position: absolute;
+  left: 70%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: #0f172a;
+  opacity: 0.65;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.qt06-clo-threshold-70::after {
+  content: "70%";
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 600;
+  color: #334e68;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Vertical grade distribution chart (A .. F) ---- */
+.qt06-grade-chart {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 118px;
+  padding: 18px 8px 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+.qt06-grade-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 4px;
+}
+
+.qt06-grade-col__cnt {
+  font-size: 11px;
+  font-weight: 600;
+  color: #334e68;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt06-grade-col__bar {
+  width: 100%;
+  max-width: 28px;
+  min-height: 4px;
+  border-radius: 4px 4px 2px 2px;
+  background: #0063a7;
+  transition: height 220ms ease;
+}
+
+.qt06-grade-col__bar.is-high {
+  background: #15803d;
+}
+
+.qt06-grade-col__bar.is-fail {
+  background: #dc2626;
+}
+
+.qt06-grade-col__bar.is-zero {
+  background: #cbd5e1;
+}
+
+.qt06-grade-col__lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #102a43;
+}
+
+/* ---- Accessibility, touch targets & reduced motion ---- */
+.qt06-skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 10000;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #004b84;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.qt06-skip-link:focus {
+  top: 12px;
+}
+
+#qt06-main:focus {
+  outline: none;
+}
+
+.qt06-app-shell {
+  touch-action: manipulation;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt06-app-shell :is(a, button, input, select, textarea, [role="tab"], [tabindex]):focus-visible {
+  outline: 2px solid #0063a7;
+  outline-offset: 2px;
+}
+
+.qt06-app-shell :is(button, [role="tab"], a[href]):not(:disabled) {
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .qt06-app-shell :is(button, [role="tab"]) {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qt06-app-shell *,
+  .qt06-app-shell *::before,
+  .qt06-app-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

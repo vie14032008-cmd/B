@@ -15,7 +15,9 @@ for p in (str(ROOT_DIR), str(SERVICE_DIR)):
         sys.path.insert(0, p)
 
 from services.shared.db import get_batch_detail  # noqa: E402
-from services.shared.schemas import AgentAskRequest, AgentAskResponse, AgentToolTrace  # noqa: E402
+from services.shared.schemas import AgentAskRequest, AgentAskResponse, AgentToolTrace, BatchAiInsightsDTO  # noqa: E402
+from ai_analytics import compute_batch_ai_insights  # noqa: E402
+from llm_engine import get_llm_config, try_run_llm_agent  # noqa: E402
 from tools import (  # noqa: E402
     audit_formula_anomalies,
     detect_course_in_text,
@@ -28,7 +30,73 @@ from tools import (  # noqa: E402
     verify_qt06_readiness,
 )
 
-app = FastAPI(title="QT06 AI Auditor Agent Service", version="1.0.0")
+app = FastAPI(title="QT06 AI Auditor Agent Service", version="2.0.0")
+
+
+def get_batch_ai_insights(batch_id: int, db_path: Optional[Path] = None) -> Optional[BatchAiInsightsDTO]:
+    batch = get_batch_detail(batch_id, db_path=db_path)
+    if batch is None:
+        return None
+    cfg = get_llm_config()
+    raw = compute_batch_ai_insights(
+        batch,
+        llm_available=cfg is not None,
+        llm_provider=cfg["provider"] if cfg else None,
+        llm_model=cfg["model"] if cfg else None,
+    )
+    return BatchAiInsightsDTO(**raw)
+
+
+def _dispatch_tool(
+    tool_name: str,
+    args: dict[str, Any],
+    req: AgentAskRequest,
+    default_course_code: str,
+    db_path: Optional[Path] = None,
+) -> Any:
+    bid = args.get("batch_id", req.batch_id)
+    if bid is not None:
+        try:
+            bid = int(bid)
+        except Exception:
+            bid = req.batch_id
+
+    if tool_name == "analyze_class_ai_insights":
+        if bid is None:
+            return {"error": "Chưa có đợt tính điểm (batch_id) nào được mở."}
+        ins = get_batch_ai_insights(bid, db_path=db_path)
+        return ins.model_dump() if ins is not None else {"error": f"Không tìm thấy batch {bid}."}
+    if tool_name == "trace_student_clo":
+        if bid is None:
+            return {"error": "Chưa có đợt tính điểm (batch_id) nào được mở."}
+        return trace_student_clo(bid, str(args.get("student_id", "")), db_path=db_path)
+    if tool_name == "explain_discrepancy":
+        if bid is None:
+            return {"error": "Chưa có đợt tính điểm (batch_id) nào được mở."}
+        return explain_discrepancy(bid, args.get("student_id"), db_path=db_path)
+    if tool_name == "audit_formula_anomalies":
+        if bid is None:
+            return {"error": "Chưa có đợt tính điểm (batch_id) nào được mở."}
+        return audit_formula_anomalies(bid, db_path=db_path)
+    if tool_name == "verify_qt06_readiness":
+        if bid is None:
+            return {"error": "Chưa có đợt tính điểm (batch_id) nào được mở."}
+        return verify_qt06_readiness(bid, db_path=db_path)
+    if tool_name == "draft_improvement_report":
+        if bid is None:
+            return {"error": "Chưa có đợt tính điểm (batch_id) nào được mở."}
+        return draft_improvement_report(bid, db_path=db_path)
+    if tool_name == "summarize_scope_governance":
+        return summarize_scope_governance(
+            user_role=req.user_role,
+            username=req.username,
+            department_code=req.department_code,
+            faculty_code=req.faculty_code,
+            db_path=db_path,
+        )
+    if tool_name == "inspect_course_rules":
+        return inspect_course_rules(str(args.get("course_code") or default_course_code))
+    return {"error": f"Unknown tool: {tool_name}"}
 
 
 def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> AgentAskResponse:
@@ -40,6 +108,16 @@ def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> Age
 
     batch = get_batch_detail(req.batch_id, db_path=db_path) if req.batch_id is not None else None
     course_code = req.course_code or detect_course_in_text(q) or (batch["course_code"] if batch else "CMP6086")
+
+    # 0. Prefer real tool-calling LLM (Gemini / Groq / OpenAI-compatible) when API key is configured
+    llm_resp = try_run_llm_agent(
+        req=req,
+        course_code=course_code,
+        tool_executor=lambda name, fargs: _dispatch_tool(name, fargs, req, course_code, db_path=db_path),
+    )
+    if llm_resp is not None:
+        return llm_resp
+
     sid = detect_student_id_in_text(q)
 
     # 1. Trace specific student if MSSV detected
@@ -99,8 +177,68 @@ def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> Age
             else:
                 parts.append("Không phát hiện bất thường công thức Excel trong batch này.")
 
-    # 4. Readiness check
-    if any(k in low for k in ("chốt", "xuất", "sẵn sàng", "readiness", "finalize", "export", "đạt")):
+    # 3b. AI/ML Risk, Outlier & Correlation Analysis
+    if any(k in low for k in ("rủi ro", "nguy cơ", "rớt", "nhóm yếu", "bất thường", "ngoại lai", "z-score", "tương quan", "nguyên nhân", "phụ đạo", "phân tích sâu")):
+        if batch is not None:
+            ins = compute_batch_ai_insights(batch)
+            traces.append(
+                AgentToolTrace(
+                    tool="analyze_class_ai_insights",
+                    arguments={"batch_id": req.batch_id},
+                    result_summary=f"high_risk={ins['high_risk_count']}, outliers={ins['outlier_count']}",
+                )
+            )
+            data["ai_insights"] = ins
+            lines = [f"**AI Phân tích Rủi ro & Bất thường ({batch['course_code']} – Lớp {batch['class_code']})**: {ins['headline']}"]
+            if ins["at_risk_students"]:
+                top_risk = "; ".join(
+                    f"{s['student_id']} ({s['full_name']}, điểm rủi ro {s['risk_score']}/100)"
+                    for s in ins["at_risk_students"][:5]
+                )
+                lines.append(f"- Nhóm SV cần ưu tiên hỗ trợ: {top_risk}.")
+            if ins["outliers"]:
+                top_out = "; ".join(f"{o['student_id']} ({o['explanation']})" for o in ins["outliers"][:3])
+                lines.append(f"- Điểm bất thường thống kê: {top_out}")
+            if ins["recommendations"]:
+                lines.append("- Khuyến nghị: " + " ".join(ins["recommendations"][:2]))
+            parts.append("\n".join(lines))
+
+    # 4a. Direct CLO attainment check ("CLO nào chưa đạt?", "CLO dưới 70%")
+    asks_clo_status = ("clo" in low) and any(k in low for k in ("chưa đạt", "không đạt", "dưới 70", "đạt", "tỉ lệ", "tỷ lệ"))
+    if asks_clo_status and batch is not None:
+        clos_raw = batch.get("summary", {}).get("clos", {})
+        clo_items = list(clos_raw.values()) if isinstance(clos_raw, dict) else list(clos_raw)
+        failing = [c for c in clo_items if float(c.get("rate_pct", 0)) < 70.0]
+        detail_str = ", ".join(f"{c['clo_code']} ({c['rate_pct']}%)" for c in clo_items)
+        traces.append(
+            AgentToolTrace(
+                tool="verify_qt06_readiness",
+                arguments={"batch_id": req.batch_id, "focus": "clo_attainment"},
+                result_summary=f"{len(failing)}/{len(clo_items)} CLOs below 70%",
+            )
+        )
+        data["clo_attainment"] = {
+            "total_clos": len(clo_items),
+            "failing_clos": [c["clo_code"] for c in failing],
+            "details": clo_items,
+        }
+        if failing:
+            fail_str = ", ".join(f"{c['clo_code']} ({c['rate_pct']}%)" for c in failing)
+            parts.append(
+                f"**Kết quả đạt CLO ({batch['course_code']} – Lớp {batch['class_code']})**: "
+                f"Có **{len(failing)}/{len(clo_items)} CLO chưa đạt** ngưỡng 70%: {fail_str}. "
+                f"Chi tiết toàn bộ: {detail_str}."
+            )
+        else:
+            parts.append(
+                f"**Kết quả đạt CLO ({batch['course_code']} – Lớp {batch['class_code']})**: "
+                f"**0/{len(clo_items)} CLO chưa đạt** — tất cả {len(clo_items)}/{len(clo_items)} CLO đều đạt ngưỡng ≥ 70% ({detail_str})."
+            )
+
+    # 4b. Readiness check
+    if any(k in low for k in ("chốt", "xuất", "sẵn sàng", "readiness", "finalize", "export")) or (
+        "đạt" in low and not asks_clo_status
+    ):
         if req.batch_id is not None:
             res = verify_qt06_readiness(req.batch_id, db_path=db_path)
             traces.append(
@@ -111,7 +249,7 @@ def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> Age
                 )
             )
             data["readiness"] = res
-            status_txt = "Sẵn sàng chốt sổ & xuất 7 tệp QT06" if res.get("ready_to_finalize") else f"Chưa sẵn sàng (còn {len(res.get('pending_reconciliations', []))} sinh viên chưa đối soát)"
+            status_txt = "Sẵn sàng chốt sổ & xuất 8 tệp QT06" if res.get("ready_to_finalize") else f"Chưa sẵn sàng (còn {len(res.get('pending_reconciliations', []))} sinh viên chưa đối soát)"
             parts.append(f"**Kiểm tra điều kiện QT06**: {status_txt}.")
             if res.get("clos_failing_70pct"):
                 parts.append(f"Lưu ý các CLO chưa đạt ngưỡng lớp 70%: {', '.join(res['clos_failing_70pct'])}.")
@@ -179,12 +317,31 @@ def run_agent_query(req: AgentAskRequest, db_path: Optional[Path] = None) -> Age
         answer="\n\n".join(parts),
         tool_traces=traces,
         data=data,
+        engine_mode="deterministic-offline",
+        model_name=None,
     )
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "agent-service"}
+    cfg = get_llm_config()
+    return {
+        "status": "ok",
+        "service": "agent-service",
+        "llm_available": cfg is not None,
+        "llm_provider": cfg["provider"] if cfg else None,
+        "llm_model": cfg["model"] if cfg else None,
+    }
+
+
+@app.get("/insights/{batch_id}", response_model=BatchAiInsightsDTO)
+def insights_endpoint(batch_id: int):
+    res = get_batch_ai_insights(batch_id)
+    if res is None:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} không tồn tại.")
+    return res
 
 
 @app.post("/ask", response_model=AgentAskResponse)
