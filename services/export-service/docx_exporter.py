@@ -15,6 +15,7 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 
 from pdf_exporter import render_clo_chart_png
 from rubric_descriptors import assessment_tool_name, describe_rubric_levels
+from services.shared.ai_analytics import compute_batch_ai_insights
 from services.shared.course_presets import resolve_course_preset
 
 
@@ -299,6 +300,41 @@ def export_so_theo_doi_docx(batch: dict[str, Any]) -> bytes:
     else:
         summary_text.append("100% chuẩn đầu ra học phần đạt tiêu chuẩn QT06; tiếp tục duy trì Rubric đánh giá hiện hành.")
     p_ana.add_run(" ".join(summary_text))
+
+    # Tự động chèn phân tích AI định lượng (Phân nhóm rủi ro, bất thường Z-score & tương quan Pearson)
+    ai_ins = compute_batch_ai_insights(batch)
+    p_ai_head = doc.add_paragraph()
+    p_ai_head.add_run("Chẩn đoán AI định lượng (Rủi ro học tập, Bất thường Z-score & Tương quan Pearson): ").bold = True
+    p_ai_head.add_run(
+        f"Phân nhóm {ai_ins['total_students']} SV — Nguy cơ cao: {ai_ins['high_risk_count']} SV, "
+        f"Cần theo dõi: {ai_ins['medium_risk_count']} SV, An toàn: {ai_ins['safe_count']} SV; "
+        f"Điểm lệch QT–CK / ngoại lai Z-score: {ai_ins['outlier_count']} SV."
+    )
+
+    if ai_ins["at_risk_students"]:
+        risk_preview = "; ".join(
+            f"{s['student_id']} {s['full_name']} (rủi ro {s['risk_score']}/100: {', '.join(s['reasons'][:2])})"
+            for s in ai_ins["at_risk_students"][:5]
+        )
+        p_risk = doc.add_paragraph(f"- Nhóm sinh viên cần ưu tiên hỗ trợ/phụ đạo: {risk_preview}.")
+        p_risk.paragraph_format.left_indent = Cm(0.5)
+
+    if ai_ins["criterion_impacts"]:
+        top_crit = "; ".join(
+            f"{c['criterion_code']} (TB {c['avg_pct']}%, tương quan r={c['pearson_r']:+.2f})"
+            for c in ai_ins["criterion_impacts"][:4]
+        )
+        p_corr = doc.add_paragraph(f"- Tương quan tiêu chí đánh giá ↔ Điểm HP (Pearson r): {top_crit}.")
+        p_corr.paragraph_format.left_indent = Cm(0.5)
+
+    if ai_ins["outliers"]:
+        out_preview = "; ".join(f"{o['student_id']} ({o['explanation']})" for o in ai_ins["outliers"][:3])
+        p_out = doc.add_paragraph(f"- Điểm bất thường thống kê cần rà soát: {out_preview}")
+        p_out.paragraph_format.left_indent = Cm(0.5)
+
+    for rec in ai_ins["recommendations"][:2]:
+        p_rec = doc.add_paragraph(f"- Khuyến nghị cải tiến: {rec}")
+        p_rec.paragraph_format.left_indent = Cm(0.5)
 
     t_sign = doc.add_table(rows=1, cols=2)
     t_sign.alignment = WD_TABLE_ALIGNMENT.CENTER

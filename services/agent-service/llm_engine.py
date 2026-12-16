@@ -25,7 +25,7 @@ def get_llm_config() -> Optional[dict[str, str]]:
         return {
             "provider": "gemini",
             "api_key": gemini_key,
-            "model": os.environ.get("QT06_LLM_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+            "model": os.environ.get("QT06_LLM_MODEL", "gemini-flash-lite-latest").strip() or "gemini-flash-lite-latest",
             "base_url": os.environ.get(
                 "QT06_GEMINI_BASE_URL",
                 "https://generativelanguage.googleapis.com/v1beta",
@@ -235,6 +235,8 @@ def _safe_json_obj(val: Any) -> Any:
 
 
 _CACHED_GEMINI_MODELS: list[str] = []
+_WORKING_GEMINI_MODEL: Optional[str] = None
+_GEMINI_NO_TOOLS_MODELS: set[str] = set()
 
 
 def _discover_gemini_models(client: httpx.Client, cfg: dict[str, str]) -> list[str]:
@@ -291,30 +293,35 @@ def _run_gemini(
     tool_executor: Callable[[str, dict[str, Any]], Any],
     batch_context: Optional[str] = None,
 ) -> Optional[AgentAskResponse]:
-    global _LAST_LLM_ERROR
+    global _LAST_LLM_ERROR, _WORKING_GEMINI_MODEL
     sys_prompt = _build_system_prompt(req, course_code, batch_context=batch_context)
     decls = _gemini_tool_declarations()
 
     errors: list[str] = []
-    with httpx.Client(timeout=22.0) as client:
+    with httpx.Client(timeout=20.0) as client:
         candidate_models: list[str] = []
         if os.environ.get("QT06_LLM_MODEL", "").strip():
             candidate_models.append(cfg["model"])
-        for fb in ("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"):
+        if _WORKING_GEMINI_MODEL and _WORKING_GEMINI_MODEL not in candidate_models:
+            candidate_models.append(_WORKING_GEMINI_MODEL)
+        for fb in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"):
             if fb not in candidate_models:
                 candidate_models.append(fb)
-        for m in _discover_gemini_models(client, cfg):
-            if m not in candidate_models and "2.5" not in m and "2.0" not in m:
-                candidate_models.append(m)
+        # Only incur model-discovery network call if we do not yet have a proven working model
+        if not _WORKING_GEMINI_MODEL:
+            for m in _discover_gemini_models(client, cfg):
+                if m not in candidate_models and "2.5" not in m and "2.0" not in m:
+                    candidate_models.append(m)
 
         for model_name in candidate_models[:4]:
             url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
             gen_cfg: dict[str, Any] = {"temperature": 0.25, "maxOutputTokens": 1100}
             payload_base: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": sys_prompt}]},
-                "tools": [{"functionDeclarations": decls}],
                 "generationConfig": gen_cfg,
             }
+            if model_name not in _GEMINI_NO_TOOLS_MODELS:
+                payload_base["tools"] = [{"functionDeclarations": decls}]
 
             contents: list[dict[str, Any]] = []
             for turn in req.history[-8:]:
@@ -330,9 +337,10 @@ def _run_gemini(
                 try:
                     resp = client.post(url, json={**payload_base, "contents": contents})
                     if resp.status_code == 400 and "tools" in payload_base:
-                        # Retry once without tools if the model rejects tool declarations
-                        payload_no_tools = {k: v for k, v in payload_base.items() if k != "tools"}
-                        resp = client.post(url, json={**payload_no_tools, "contents": contents})
+                        # Remember that this model rejected tool declarations and retry immediately
+                        _GEMINI_NO_TOOLS_MODELS.add(model_name)
+                        payload_base.pop("tools", None)
+                        resp = client.post(url, json={**payload_base, "contents": contents})
                 except Exception as exc:
                     errors.append(f"{model_name} {type(exc).__name__}: {str(exc)[:100]}")
                     failed_model = True
@@ -362,6 +370,8 @@ def _run_gemini(
                         failed_model = True
                         break
                     _LAST_LLM_ERROR = None
+                    if not os.environ.get("QT06_LLM_MODEL", "").strip():
+                        _WORKING_GEMINI_MODEL = model_name
                     return AgentAskResponse(
                         answer=answer,
                         tool_traces=traces,

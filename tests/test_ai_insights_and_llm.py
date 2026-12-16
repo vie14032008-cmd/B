@@ -71,6 +71,18 @@ def test_ai_insights_risk_outliers_and_pearson_cos120(gw_client: TestClient):
     assert any(t["tool"] == "analyze_class_ai_insights" for t in body["tool_traces"])
     assert "COS120" in body["answer"]
 
+    # Exported Word So theo doi automatically embeds quantitative AI diagnosis
+    import io
+    import docx as _docx
+
+    doc_resp = gw_client.get(f"/api/v1/batches/{bid}/export/so_theo_doi_docx", headers=hdr)
+    assert doc_resp.status_code == 200, doc_resp.text
+    doc_obj = _docx.Document(io.BytesIO(doc_resp.content))
+    full_text = "\n".join(p.text for p in doc_obj.paragraphs)
+    assert "Chẩn đoán AI định lượng" in full_text
+    assert "Nguy cơ cao:" in full_text
+    assert "Pearson r" in full_text
+
 
 def test_gemini_tool_calling_loop_mocked(gw_client: TestClient):
     hdr = _login(gw_client, "admin", os.environ.get("QT06_ADMIN_PASS", "admin1234"))

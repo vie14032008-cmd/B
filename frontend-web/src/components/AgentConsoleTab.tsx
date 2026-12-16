@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Box,
@@ -6,6 +6,7 @@ import {
   Card,
   Divider,
   Input,
+  Loader,
   SectionHelper,
   Text,
   TextButton,
@@ -48,22 +49,94 @@ const TOOL_LABELS_VI: Record<string, string> = {
   summarize_scope_governance: "Tổng hợp tiến độ & điểm nghẽn theo phạm vi",
 };
 
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
+  return tokens.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code key={idx} className="qt06-md-code">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 function renderFormattedText(content: string): React.ReactNode {
-  const lines = content.split("\n");
-  return lines.map((line, lineIdx) => {
-    const parts = line.split(/(\*\*[^*]+\*\*)/g);
-    return (
-      <React.Fragment key={lineIdx}>
-        {parts.map((part, pIdx) => {
-          if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-            return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
-          }
-          return <React.Fragment key={pIdx}>{part}</React.Fragment>;
-        })}
-        {lineIdx < lines.length - 1 ? <br /> : null}
-      </React.Fragment>
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const blocks: React.ReactNode[] = [];
+  let listItems: React.ReactNode[] = [];
+  let listOrdered = false;
+
+  const flushList = (keySeed: number) => {
+    if (listItems.length === 0) return;
+    if (listOrdered) {
+      blocks.push(
+        <ol key={`ol-${keySeed}`} className="qt06-md-list">
+          {listItems}
+        </ol>
+      );
+    } else {
+      blocks.push(
+        <ul key={`ul-${keySeed}`} className="qt06-md-list">
+          {listItems}
+        </ul>
+      );
+    }
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushList(idx);
+      return;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      flushList(idx);
+      blocks.push(<hr key={`hr-${idx}`} className="qt06-md-hr" />);
+      return;
+    }
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if (headingMatch) {
+      flushList(idx);
+      blocks.push(
+        <div key={`h-${idx}`} className="qt06-md-heading">
+          {renderInlineMarkdown(headingMatch[2])}
+        </div>
+      );
+      return;
+    }
+    const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      if (listItems.length > 0 && listOrdered) flushList(idx);
+      listOrdered = false;
+      listItems.push(<li key={`li-${idx}`}>{renderInlineMarkdown(bulletMatch[1])}</li>);
+      return;
+    }
+    const numMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if (numMatch) {
+      if (listItems.length > 0 && !listOrdered) flushList(idx);
+      listOrdered = true;
+      listItems.push(<li key={`li-${idx}`}>{renderInlineMarkdown(numMatch[1])}</li>);
+      return;
+    }
+    flushList(idx);
+    blocks.push(
+      <p key={`p-${idx}`} className="qt06-md-p">
+        {renderInlineMarkdown(trimmed)}
+      </p>
     );
   });
+  flushList(lines.length);
+  return <div className="qt06-md">{blocks}</div>;
 }
 
 export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
@@ -76,6 +149,8 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
 }) => {
   const [input, setInput] = useState("");
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [engineBadge, setEngineBadge] = useState<{ label: string; liveLlm: boolean }>({
     label: "AI Phân tích & Kiểm toán QT06",
     liveLlm: false,
@@ -88,6 +163,26 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
         "Xin chào! Tôi là Trợ lý AI QT06 của HUTECH. Tôi hỗ trợ hội thoại nhiều lượt, tự gọi 8 công cụ phân tích rủi ro/Z-score/kiểm toán công thức trên dữ liệu điểm thật để không bao giờ bịa số liệu.",
     },
   ]);
+
+  useEffect(() => {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    chatEndRef.current?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "nearest",
+    });
+  }, [messages.length, busy]);
+
+  const handleCopyMessage = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((cur) => (cur === id ? null : cur));
+      }, 2000);
+    } catch {
+      // Clipboard blocked in insecure contexts
+    }
+  };
 
   const roleCapability = useMemo(() => {
     if (user.role === "dept_head") {
@@ -254,17 +349,27 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
                     direction="vertical"
                     gap="SP2"
                   >
-                    <Box direction="horizontal" gap="SP1" verticalAlign="middle">
-                      {m.role === "assistant" && <AIChatbot />}
-                      <Badge
-                        size="tiny"
-                        skin={m.role === "user" ? "standard" : "neutralSuccess"}
-                        uppercase={false}
-                      >
-                        {m.role === "user" ? user.full_name : "Trợ lý AI QT06"}
-                      </Badge>
+                    <Box direction="horizontal" align="space-between" verticalAlign="middle" gap="SP1">
+                      <Box direction="horizontal" gap="SP1" verticalAlign="middle">
+                        {m.role === "assistant" && <AIChatbot />}
+                        <Badge
+                          size="tiny"
+                          skin={m.role === "user" ? "standard" : "neutralSuccess"}
+                          uppercase={false}
+                        >
+                          {m.role === "user" ? user.full_name : "Trợ lý AI QT06"}
+                        </Badge>
+                      </Box>
+                      {m.role === "assistant" && m.id !== "welcome" && (
+                        <TextButton
+                          size="tiny"
+                          onClick={() => void handleCopyMessage(m.id, m.content)}
+                        >
+                          {copiedId === m.id ? "Đã sao chép ✓" : "Sao chép"}
+                        </TextButton>
+                      )}
                     </Box>
-                    <Text size="small">{renderFormattedText(m.content)}</Text>
+                    <div>{renderFormattedText(m.content)}</div>
 
                     {m.traces && m.traces.length > 0 && (
                       <Box direction="vertical" gap="SP1">
@@ -314,6 +419,22 @@ export const AgentConsoleTab: React.FC<AgentConsoleTabProps> = ({
                   </Box>
                 );
               })}
+              {busy && (
+                <Box
+                  padding="SP3"
+                  borderRadius="8px"
+                  backgroundColor="D70"
+                  direction="horizontal"
+                  gap="SP2"
+                  verticalAlign="middle"
+                >
+                  <Loader size="tiny" />
+                  <Text size="small" secondary>
+                    Trợ lý AI đang phân tích dữ liệu thật của lớp và soạn phản hồi...
+                  </Text>
+                </Box>
+              )}
+              <div ref={chatEndRef} />
             </Box>
             </div>
 

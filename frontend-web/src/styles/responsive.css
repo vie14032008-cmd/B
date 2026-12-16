@@ -120,12 +120,76 @@ body,
 }
 
 .qt06-table-scroll--students table {
-  min-width: 1060px;
+  min-width: 920px;
+}
+
+.qt06-table-scroll--students th:nth-child(2),
+.qt06-table-scroll--students td:nth-child(2) {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background-color: #ffffff;
+  box-shadow: 2px 0 6px -4px rgba(15, 23, 42, 0.22);
+}
+
+.qt06-table-scroll--students thead th:nth-child(2) {
+  z-index: 3;
+  background-color: #dbeafe;
 }
 
 .qt06-chat-scroll {
-  max-height: min(420px, 52dvh);
+  max-height: min(460px, 56dvh);
   overflow-y: auto;
+}
+
+/* ---- AI chat Markdown typography ---- */
+.qt06-md {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #102a43;
+}
+
+.qt06-md-p {
+  margin: 0 0 6px 0;
+}
+
+.qt06-md-p:last-child {
+  margin-bottom: 0;
+}
+
+.qt06-md-heading {
+  font-size: 14px;
+  font-weight: 700;
+  color: #004b84;
+  margin: 10px 0 4px 0;
+}
+
+.qt06-md-heading:first-child {
+  margin-top: 0;
+}
+
+.qt06-md-list {
+  margin: 4px 0 8px 0;
+  padding-left: 20px;
+}
+
+.qt06-md-list li {
+  margin-bottom: 4px;
+}
+
+.qt06-md-hr {
+  border: 0;
+  border-top: 1px solid #cbd5e1;
+  margin: 10px 0;
+}
+
+.qt06-md-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  background: #e2e8f0;
+  color: #0f172a;
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .qt06-hutech-brand-bar {

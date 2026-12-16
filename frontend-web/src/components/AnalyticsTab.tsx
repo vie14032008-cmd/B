@@ -205,12 +205,12 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   const studentColumns: TableColumn<CalculatedStudentDTO>[] = [
     {
       title: "#",
-      width: "52px",
+      width: "40px",
       render: (row) => <Text size="tiny">{row.row_no}</Text>,
     },
     {
       title: "MSSV & Họ tên",
-      width: "210px",
+      width: "176px",
       render: (row) => (
         <Box direction="vertical">
           <Box direction="horizontal" gap="SP1" verticalAlign="middle">
@@ -223,19 +223,19 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               </Badge>
             )}
           </Box>
-          <Text size="tiny" secondary>
+          <Text size="tiny" secondary ellipsis>
             {row.full_name || `${row.last_name} ${row.first_name}`}
           </Text>
         </Box>
       ),
     },
     {
-      title: "Truy vết Ô nguồn",
-      width: "160px",
+      title: "Ô nguồn",
+      width: "120px",
       render: (row) => {
         const entries = Object.entries(row.source_cells);
         const preview = entries
-          .slice(0, 3)
+          .slice(0, 2)
           .map(([k, v]) => `${k}:${v}`)
           .join(" · ");
         const fullTrace = entries
@@ -254,36 +254,36 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       },
     },
     {
-      title: "QT (Hệ thống / Tệp GV)",
-      width: "120px",
+      title: "QT (App/XL)",
+      width: "92px",
       render: (row) => (
         <Box direction="vertical">
           <Text size="small" weight="bold">
             {row.reconciled_values.QT ?? row.calc_qt ?? "—"}
           </Text>
           <Text size="tiny" secondary>
-            Excel: {row.excel_qt ?? "—"}
+            XL: {row.excel_qt ?? "—"}
           </Text>
         </Box>
       ),
     },
     {
-      title: "CK (Hệ thống / Tệp GV)",
-      width: "120px",
+      title: "CK (App/XL)",
+      width: "92px",
       render: (row) => (
         <Box direction="vertical">
           <Text size="small" weight="bold">
             {row.reconciled_values.CK ?? row.calc_ck ?? "—"}
           </Text>
           <Text size="tiny" secondary>
-            Excel: {row.excel_ck ?? "—"}
+            XL: {row.excel_ck ?? "—"}
           </Text>
         </Box>
       ),
     },
     {
       title: "HP & Chữ",
-      width: "130px",
+      width: "110px",
       render: (row) => (
         <Box direction="horizontal" gap="SP1" verticalAlign="middle">
           <Box direction="vertical">
@@ -291,7 +291,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               {row.reconciled_values.HP ?? row.calc_total ?? "—"}
             </Text>
             <Text size="tiny" secondary>
-              Excel: {row.excel_total ?? "—"}
+              XL: {row.excel_total ?? "—"}
             </Text>
           </Box>
           <Badge
@@ -306,7 +306,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
     },
     {
       title: "Điểm CLO",
-      width: "210px",
+      width: "195px",
       render: (row) => (
         <Box direction="horizontal" gap="SP1" flexWrap="wrap">
           {Object.entries(row.clo_scores).map(([clo, val]) => (
@@ -324,7 +324,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
     },
     {
       title: "Đối soát",
-      width: "150px",
+      width: "135px",
       align: "end",
       render: (row) => (
         <Box direction="horizontal" gap="SP1" align="right" verticalAlign="middle">
