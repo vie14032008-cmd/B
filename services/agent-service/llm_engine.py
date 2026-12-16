@@ -184,76 +184,102 @@ def _summarize_tool_result(tool_name: str, result: Any) -> str:
     return "OK"
 
 
+def _gemini_tool_declarations() -> list[dict[str, Any]]:
+    """Gemini v1beta rejects OBJECT parameters with empty properties; omit parameters when empty."""
+    decls: list[dict[str, Any]] = []
+    for spec in TOOL_SPECS:
+        params = spec.get("parameters") or {}
+        props = params.get("properties") or {}
+        if props:
+            decls.append(spec)
+        else:
+            decls.append({"name": spec["name"], "description": spec["description"]})
+    return decls
+
+
 def _run_gemini(
     cfg: dict[str, str],
     req: AgentAskRequest,
     course_code: str,
     tool_executor: Callable[[str, dict[str, Any]], Any],
 ) -> Optional[AgentAskResponse]:
-    url = f"{cfg['base_url']}/models/{cfg['model']}:generateContent?key={cfg['api_key']}"
-    contents: list[dict[str, Any]] = []
-    for turn in req.history[-8:]:
-        role = "model" if turn.role == "assistant" else "user"
-        contents.append({"role": role, "parts": [{"text": turn.content}]})
-    contents.append({"role": "user", "parts": [{"text": req.question.strip()}]})
+    candidate_models = [cfg["model"]]
+    for fb in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        if fb not in candidate_models:
+            candidate_models.append(fb)
 
     payload_base: dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": _build_system_prompt(req, course_code)}]},
-        "tools": [{"functionDeclarations": TOOL_SPECS}],
+        "tools": [{"functionDeclarations": _gemini_tool_declarations()}],
         "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1400},
     }
 
-    traces: list[AgentToolTrace] = []
-    data: dict[str, Any] = {}
-
     with httpx.Client(timeout=28.0) as client:
-        for _ in range(4):
-            resp = client.post(url, json={**payload_base, "contents": contents})
-            if resp.status_code >= 400:
-                return None
-            body = resp.json()
-            candidates = body.get("candidates") or []
-            if not candidates:
-                return None
-            model_content = candidates[0].get("content") or {}
-            parts = model_content.get("parts") or []
-            fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
-            if not fn_calls:
-                text_parts = [p.get("text", "") for p in parts if "text" in p]
-                answer = "\n".join(t for t in text_parts if t.strip()).strip()
-                if not answer:
-                    return None
-                return AgentAskResponse(
-                    answer=answer,
-                    tool_traces=traces,
-                    data=data,
-                    engine_mode="llm:gemini",
-                    model_name=cfg["model"],
-                )
+        for model_name in candidate_models:
+            url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
+            contents: list[dict[str, Any]] = []
+            for turn in req.history[-8:]:
+                role = "model" if turn.role == "assistant" else "user"
+                contents.append({"role": role, "parts": [{"text": turn.content}]})
+            contents.append({"role": "user", "parts": [{"text": req.question.strip()}]})
 
-            contents.append({"role": "model", "parts": parts})
-            fn_response_parts: list[dict[str, Any]] = []
-            for fc in fn_calls:
-                fname = fc.get("name", "")
-                fargs = fc.get("args") or {}
-                result = tool_executor(fname, fargs)
-                data[fname] = result
-                traces.append(
-                    AgentToolTrace(
-                        tool=fname,
-                        arguments=fargs,
-                        result_summary=_summarize_tool_result(fname, result),
+            traces: list[AgentToolTrace] = []
+            data: dict[str, Any] = {}
+            failed_model = False
+
+            for _ in range(4):
+                resp = client.post(url, json={**payload_base, "contents": contents})
+                if resp.status_code >= 400:
+                    failed_model = True
+                    break
+                body = resp.json()
+                candidates = body.get("candidates") or []
+                if not candidates:
+                    failed_model = True
+                    break
+                model_content = candidates[0].get("content") or {}
+                parts = model_content.get("parts") or []
+                fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+                if not fn_calls:
+                    text_parts = [p.get("text", "") for p in parts if "text" in p]
+                    answer = "\n".join(t for t in text_parts if t.strip()).strip()
+                    if not answer:
+                        failed_model = True
+                        break
+                    return AgentAskResponse(
+                        answer=answer,
+                        tool_traces=traces,
+                        data=data,
+                        engine_mode="llm:gemini",
+                        model_name=model_name,
                     )
-                )
-                fn_response_parts.append(
-                    {
-                        "functionResponse": {
-                            "name": fname,
-                            "response": {"result": result},
+
+                contents.append({"role": "model", "parts": parts})
+                fn_response_parts: list[dict[str, Any]] = []
+                for fc in fn_calls:
+                    fname = fc.get("name", "")
+                    fargs = fc.get("args") or {}
+                    result = tool_executor(fname, fargs)
+                    data[fname] = result
+                    traces.append(
+                        AgentToolTrace(
+                            tool=fname,
+                            arguments=fargs,
+                            result_summary=_summarize_tool_result(fname, result),
+                        )
+                    )
+                    fn_response_parts.append(
+                        {
+                            "functionResponse": {
+                                "name": fname,
+                                "response": {"result": result},
+                            }
                         }
-                    }
-                )
-            contents.append({"role": "user", "parts": fn_response_parts})
+                    )
+                contents.append({"role": "user", "parts": fn_response_parts})
+
+            if not failed_model:
+                break
 
     return None
 
