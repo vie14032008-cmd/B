@@ -229,6 +229,41 @@ def _safe_json_obj(val: Any) -> Any:
     return json.loads(json.dumps(val, ensure_ascii=False, default=str))
 
 
+_CACHED_GEMINI_MODELS: list[str] = []
+
+
+def _discover_gemini_models(client: httpx.Client, cfg: dict[str, str]) -> list[str]:
+    """Query Gemini /v1beta/models once to discover currently active flash models."""
+    global _CACHED_GEMINI_MODELS
+    if _CACHED_GEMINI_MODELS:
+        return list(_CACHED_GEMINI_MODELS)
+    try:
+        r = client.get(f"{cfg['base_url']}/models?key={cfg['api_key']}")
+        if r.status_code >= 400:
+            return []
+        items = r.json().get("models") or []
+        flash_models: list[str] = []
+        other_models: list[str] = []
+        for m in items:
+            methods = m.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            raw_name = str(m.get("name") or "")
+            short = raw_name.removeprefix("models/")
+            if not short or "embedding" in short or "tts" in short or "image" in short or "audio" in short:
+                continue
+            if "flash" in short and "preview" not in short and "exp" not in short:
+                flash_models.append(short)
+            elif "flash" in short:
+                other_models.append(short)
+        # Prefer latest/highest version flash models first
+        discovered = sorted(flash_models, reverse=True) + sorted(other_models, reverse=True)
+        _CACHED_GEMINI_MODELS = discovered[:6]
+        return list(_CACHED_GEMINI_MODELS)
+    except Exception:
+        return []
+
+
 def _run_gemini(
     cfg: dict[str, str],
     req: AgentAskRequest,
@@ -236,19 +271,25 @@ def _run_gemini(
     tool_executor: Callable[[str, dict[str, Any]], Any],
 ) -> Optional[AgentAskResponse]:
     global _LAST_LLM_ERROR
-    candidate_models = [cfg["model"]]
-    for fb in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"):
-        if fb not in candidate_models:
-            candidate_models.append(fb)
-
     payload_base: dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": _build_system_prompt(req, course_code)}]},
         "tools": [{"functionDeclarations": _gemini_tool_declarations()}],
         "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1400},
     }
 
+    errors: list[str] = []
     with httpx.Client(timeout=30.0) as client:
-        for model_name in candidate_models:
+        candidate_models: list[str] = []
+        if os.environ.get("QT06_LLM_MODEL", "").strip():
+            candidate_models.append(cfg["model"])
+        for m in _discover_gemini_models(client, cfg):
+            if m not in candidate_models:
+                candidate_models.append(m)
+        for fb in ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            if fb not in candidate_models:
+                candidate_models.append(fb)
+
+        for model_name in candidate_models[:5]:
             url = f"{cfg['base_url']}/models/{model_name}:generateContent?key={cfg['api_key']}"
             contents: list[dict[str, Any]] = []
             for turn in req.history[-8:]:
@@ -264,16 +305,16 @@ def _run_gemini(
                 resp = client.post(url, json={**payload_base, "contents": contents})
                 if resp.status_code >= 400:
                     try:
-                        err_msg = resp.json().get("error", {}).get("message", resp.text[:200])
+                        err_msg = resp.json().get("error", {}).get("message", resp.text[:160])
                     except Exception:
-                        err_msg = resp.text[:200]
-                    _LAST_LLM_ERROR = f"{model_name} HTTP {resp.status_code}: {err_msg[:220]}"
+                        err_msg = resp.text[:160]
+                    errors.append(f"{model_name} HTTP {resp.status_code}: {err_msg[:140]}")
                     failed_model = True
                     break
                 body = resp.json()
                 candidates = body.get("candidates") or []
                 if not candidates:
-                    _LAST_LLM_ERROR = f"{model_name}: empty candidates"
+                    errors.append(f"{model_name}: empty candidates")
                     failed_model = True
                     break
                 model_content = candidates[0].get("content") or {}
@@ -283,7 +324,7 @@ def _run_gemini(
                     text_parts = [p.get("text", "") for p in parts if "text" in p]
                     answer = "\n".join(t for t in text_parts if t.strip()).strip()
                     if not answer:
-                        _LAST_LLM_ERROR = f"{model_name}: empty text response"
+                        errors.append(f"{model_name}: empty text")
                         failed_model = True
                         break
                     _LAST_LLM_ERROR = None
@@ -323,6 +364,8 @@ def _run_gemini(
             if not failed_model:
                 break
 
+    if errors:
+        _LAST_LLM_ERROR = " | ".join(errors[:3])
     return None
 
 
