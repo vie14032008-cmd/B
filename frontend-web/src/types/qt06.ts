@@ -128,6 +128,23 @@ export interface ReconcileDecisionDTO {
   decided_at: string;
 }
 
+export interface StudentCloDetail {
+  clo_code: string;
+  earned: number;
+  max_point: number;
+  pct: number;
+  threshold_point: number;
+  passed: boolean;
+  status_label: "Đạt" | "Chưa đạt" | string;
+}
+
+export type ReconciliationStatus =
+  | "full_match"
+  | "partial_missing_total"
+  | "partial_missing_excel"
+  | "discrepancy"
+  | "reconciled";
+
 export interface CalculatedStudentDTO {
   row_no: number;
   student_id: string;
@@ -138,6 +155,8 @@ export interface CalculatedStudentDTO {
   raw_scores: Record<string, number | null>;
   source_cells: Record<string, string>;
   absent_fields: string[];
+  missing_fields?: string[];
+  exempt_fields?: string[];
   is_absent: boolean;
   excel_qt: number | null;
   excel_ck: number | null;
@@ -146,13 +165,18 @@ export interface CalculatedStudentDTO {
   calc_qt: number | null;
   calc_ck_raw: number | null;
   calc_ck: number | null;
+  calc_total_raw?: number | null;
   calc_total: number | null;
   calc_total_mround: number | null;
   letter_grade: GradeLetter | string;
   clo_scores: Record<string, number>;
   clo_passed: Record<string, boolean>;
+  clo_details?: Record<string, StudentCloDetail>;
   has_discrepancy: boolean;
   discrepancy_fields: string[];
+  missing_excel_fields?: string[];
+  reconciliation_status?: ReconciliationStatus | string;
+  reconciliation_label?: string;
   reconciled_values: Record<string, number>;
 }
 
@@ -170,7 +194,13 @@ export interface CloSummaryItem {
 export interface BatchSummaryDTO {
   total_students: number;
   absent_count: number;
+  missing_score_student_count?: number;
+  exempt_student_count?: number;
   discrepancy_count: number;
+  partial_reconciliation_count?: number;
+  full_match_count?: number;
+  individual_threshold_pct?: number;
+  class_threshold_pct?: number;
   clos: Record<string, CloSummaryItem>;
   grade_distribution: Record<string, number>;
   average_score: number;
@@ -295,6 +325,7 @@ export interface CourseInferResponse {
   sample_students: Array<Record<string, unknown>>;
   student_count: number;
   anomalies: FormulaAnomaly[];
+  errors?: string[];
   warnings: string[];
   inference_notes: string[];
   extracted_documents: ExtractedDocumentPreview[];

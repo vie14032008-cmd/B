@@ -38,7 +38,11 @@ from auth import (  # noqa: E402
     get_current_user,
     register_user,
 )
-from services.shared.course_presets import COURSE_PRESETS, get_course_preset  # noqa: E402
+from services.shared.course_presets import (  # noqa: E402
+    COURSE_PRESETS,
+    get_course_preset,
+    validate_course_preset_weights,
+)
 from services.shared.hutech_catalog import get_catalog_summary, search_majors, search_subjects  # noqa: E402
 from services.shared.db import (  # noqa: E402
     create_batch,
@@ -59,6 +63,7 @@ from services.shared.schemas import (  # noqa: E402
     BatchAiInsightsDTO,
     CourseInferResponse,
     CoursePreset,
+    FinalizeBatchRequest,
     IngestionResult,
     LoginRequest,
     LoginResponse,
@@ -365,6 +370,16 @@ async def create_or_update_course(
     code = preset.code.strip().upper()
     assert_course_access(user, code)
     normalized = preset.model_copy(update={"code": code})
+    weight_errors = validate_course_preset_weights(normalized)
+    if weight_errors:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "WEIGHT_VALIDATION_FAILED",
+                "message": "Tổng trọng số cấu hình học phần khác 100%. Vui lòng sửa trước khi lưu.",
+                "errors": weight_errors,
+            },
+        )
     saved = await asyncio.to_thread(
         upsert_course_preset,
         normalized,
@@ -385,6 +400,16 @@ async def update_course(
     code = course_code.strip().upper()
     assert_course_access(user, code)
     normalized = preset.model_copy(update={"code": code})
+    weight_errors = validate_course_preset_weights(normalized)
+    if weight_errors:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "WEIGHT_VALIDATION_FAILED",
+                "message": "Tổng trọng số cấu hình học phần khác 100%. Vui lòng sửa trước khi lưu.",
+                "errors": weight_errors,
+            },
+        )
     saved = await asyncio.to_thread(
         upsert_course_preset,
         normalized,
@@ -486,26 +511,78 @@ async def _run_pipeline_and_persist(
     target_code = ingestion.course_code.upper()
     assert_course_access(owner, target_code)
 
+    # Pre-calculation gate (Item 01): block calculation if input file has errors affecting results
+    if ingestion.errors:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "INPUT_VALIDATION_FAILED",
+                "message": (
+                    f"Tệp '{ingestion.source_filename}' còn {len(ingestion.errors)} lỗi ảnh hưởng kết quả. "
+                    "Hệ thống đã chặn tính điểm cho đến khi sửa tệp đầu vào."
+                ),
+                "errors": ingestion.errors,
+                "warnings": ingestion.warnings,
+            },
+        )
+
     saved_preset = await asyncio.to_thread(get_course_from_db, target_code)
     effective_preset: Optional[CoursePreset] = None
     if force_upsert_preset and ingestion.inferred_preset is not None:
+        candidate_preset = ingestion.inferred_preset.model_copy(update={"code": target_code})
+        weight_errors = validate_course_preset_weights(candidate_preset)
+        if weight_errors:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "WEIGHT_VALIDATION_FAILED",
+                    "message": "Tổng trọng số cấu hình khác 100%. Đã chặn tính điểm cho đến khi điều chỉnh.",
+                    "errors": weight_errors,
+                    "warnings": ingestion.warnings,
+                },
+            )
         effective_preset = await asyncio.to_thread(
             upsert_course_preset,
-            ingestion.inferred_preset.model_copy(update={"code": target_code}),
+            candidate_preset,
             owner_username=owner.username,
             is_custom=(target_code not in BUILTIN_LOCKED_COURSES),
         )
     elif saved_preset is not None:
         effective_preset = saved_preset
     elif ingestion.inferred_preset is not None:
+        candidate_preset = ingestion.inferred_preset.model_copy(update={"code": target_code})
+        weight_errors = validate_course_preset_weights(candidate_preset)
+        if weight_errors:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "WEIGHT_VALIDATION_FAILED",
+                    "message": "Tổng trọng số cấu hình khác 100%. Đã chặn tính điểm cho đến khi điều chỉnh.",
+                    "errors": weight_errors,
+                    "warnings": ingestion.warnings,
+                },
+            )
         effective_preset = await asyncio.to_thread(
             upsert_course_preset,
-            ingestion.inferred_preset.model_copy(update={"code": target_code}),
+            candidate_preset,
             owner_username=owner.username,
             is_custom=(target_code not in BUILTIN_LOCKED_COURSES),
         )
     else:
         effective_preset = await asyncio.to_thread(get_course_preset, target_code)
+
+    if effective_preset is not None:
+        weight_errors = validate_course_preset_weights(effective_preset)
+        if weight_errors:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "WEIGHT_VALIDATION_FAILED",
+                    "message": "Tổng trọng số cấu hình học phần khác 100%. Đã chặn tính điểm.",
+                    "errors": weight_errors,
+                    "warnings": ingestion.warnings,
+                },
+            )
 
     students_calc, summary = await _run_calculation_service(
         target_code,
@@ -672,6 +749,8 @@ def _to_mobile_compact(detail: dict[str, Any]) -> dict[str, Any]:
             "student_id": s["student_id"],
             "full_name": s["full_name"],
             "is_absent": s["is_absent"],
+            "missing_fields": s.get("missing_fields", []),
+            "exempt_fields": s.get("exempt_fields", []),
             "excel_qt": s["excel_qt"],
             "excel_ck": s["excel_ck"],
             "excel_total": s["excel_total"],
@@ -683,6 +762,8 @@ def _to_mobile_compact(detail: dict[str, Any]) -> dict[str, Any]:
             "clo_passed": s["clo_passed"],
             "has_discrepancy": s["has_discrepancy"],
             "discrepancy_fields": s["discrepancy_fields"],
+            "reconciliation_status": s.get("reconciliation_status", "full_match"),
+            "reconciliation_label": s.get("reconciliation_label", "Khớp hoàn toàn"),
             "reconciled_values": s["reconciled_values"],
         }
         for s in detail.get("students", [])
@@ -764,9 +845,20 @@ async def recalculate_batch_endpoint(
             preset_obj = CoursePreset.model_validate(payload)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Preset không hợp lệ: {exc}")
+        candidate = preset_obj.model_copy(update={"code": course_code})
+        weight_errors = validate_course_preset_weights(candidate)
+        if weight_errors:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "WEIGHT_VALIDATION_FAILED",
+                    "message": "Tổng trọng số cấu hình khác 100%. Đã chặn tính lại.",
+                    "errors": weight_errors,
+                },
+            )
         active_preset = await asyncio.to_thread(
             upsert_course_preset,
-            preset_obj.model_copy(update={"code": course_code}),
+            candidate,
             owner_username=user.username,
             is_custom=(course_code not in BUILTIN_LOCKED_COURSES),
         )
@@ -783,6 +875,8 @@ async def recalculate_batch_endpoint(
             raw_scores=dict(s.get("raw_scores") or {}),
             source_cells=dict(s.get("source_cells") or {}),
             absent_fields=list(s.get("absent_fields") or []),
+            missing_fields=list(s.get("missing_fields") or []),
+            exempt_fields=list(s.get("exempt_fields") or []),
             is_absent=bool(s.get("is_absent", False)),
             excel_qt=s.get("excel_qt"),
             excel_ck=s.get("excel_ck"),
@@ -826,6 +920,7 @@ async def recalculate_batch_endpoint(
 @app.post("/api/v1/batches/{batch_id}/finalize")
 async def finalize_batch_endpoint(
     batch_id: int,
+    req: Optional[FinalizeBatchRequest] = Body(default=None),
     user: UserDTO = Depends(get_current_user),
 ):
     detail = await asyncio.to_thread(get_batch_detail, batch_id)
@@ -834,7 +929,13 @@ async def finalize_batch_endpoint(
     assert_batch_access(user, detail)
 
     try:
-        updated = await asyncio.to_thread(finalize_batch, batch_id)
+        updated = await asyncio.to_thread(
+            finalize_batch,
+            batch_id,
+            confirm_missing_scores=bool(req.confirm_missing_scores) if req else False,
+            missing_score_rule=req.missing_score_rule if req else "",
+            confirmed_by=user.username,
+        )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

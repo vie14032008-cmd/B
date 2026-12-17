@@ -76,6 +76,8 @@ class ParsedStudentRecord(BaseModel):
     raw_scores: dict[str, Optional[float]] = Field(default_factory=dict)
     source_cells: dict[str, str] = Field(default_factory=dict)
     absent_fields: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
+    exempt_fields: list[str] = Field(default_factory=list)
     is_absent: bool = False
     excel_qt: Optional[float] = None
     excel_ck: Optional[float] = None
@@ -109,9 +111,20 @@ class CourseInferResponse(BaseModel):
     sample_students: list[ParsedStudentRecord] = Field(default_factory=list)
     student_count: int = 0
     anomalies: list[FormulaAnomaly] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     inference_notes: list[str] = Field(default_factory=list)
     extracted_documents: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class StudentCloDetail(BaseModel):
+    clo_code: str
+    earned: float
+    max_point: float
+    pct: float
+    threshold_point: float
+    passed: bool
+    status_label: Literal["Đạt", "Chưa đạt"]
 
 
 class CalculatedStudentDTO(BaseModel):
@@ -124,6 +137,8 @@ class CalculatedStudentDTO(BaseModel):
     raw_scores: dict[str, Optional[float]] = Field(default_factory=dict)
     source_cells: dict[str, str] = Field(default_factory=dict)
     absent_fields: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
+    exempt_fields: list[str] = Field(default_factory=list)
     is_absent: bool = False
     excel_qt: Optional[float] = None
     excel_ck: Optional[float] = None
@@ -132,13 +147,24 @@ class CalculatedStudentDTO(BaseModel):
     calc_qt: Optional[float] = None
     calc_ck_raw: Optional[float] = None
     calc_ck: Optional[float] = None
+    calc_total_raw: Optional[float] = None
     calc_total: Optional[float] = None
     calc_total_mround: Optional[float] = None
     letter_grade: str = "F"
     clo_scores: dict[str, float] = Field(default_factory=dict)
     clo_passed: dict[str, bool] = Field(default_factory=dict)
+    clo_details: dict[str, StudentCloDetail] = Field(default_factory=dict)
     has_discrepancy: bool = False
     discrepancy_fields: list[str] = Field(default_factory=list)
+    missing_excel_fields: list[str] = Field(default_factory=list)
+    reconciliation_status: Literal[
+        "full_match",
+        "partial_missing_total",
+        "partial_missing_excel",
+        "discrepancy",
+        "reconciled",
+    ] = "full_match"
+    reconciliation_label: str = "Khớp hoàn toàn"
     reconciled_values: dict[str, float] = Field(default_factory=dict)
 
 
@@ -156,10 +182,21 @@ class CloSummaryItem(BaseModel):
 class BatchSummaryDTO(BaseModel):
     total_students: int
     absent_count: int = 0
+    missing_score_student_count: int = 0
+    exempt_student_count: int = 0
     discrepancy_count: int = 0
+    partial_reconciliation_count: int = 0
+    full_match_count: int = 0
+    individual_threshold_pct: float = 60.0
+    class_threshold_pct: float = 70.0
     clos: dict[str, CloSummaryItem] = Field(default_factory=dict)
     grade_distribution: dict[str, int] = Field(default_factory=dict)
     average_score: float = 0.0
+
+
+class FinalizeBatchRequest(BaseModel):
+    confirm_missing_scores: bool = False
+    missing_score_rule: str = ""
 
 
 class ReconcileRequest(BaseModel):

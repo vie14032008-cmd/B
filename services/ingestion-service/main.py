@@ -170,6 +170,7 @@ def infer_bytes(
         sample_students=res.students[:5],
         student_count=len(res.students),
         anomalies=res.anomalies,
+        errors=res.errors,
         warnings=res.warnings,
         inference_notes=res.inference_notes,
         extracted_documents=extracted_docs,

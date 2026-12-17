@@ -74,7 +74,9 @@ export const CourseInferWizardModal: React.FC<CourseInferWizardModalProps> = ({
           secondaryButtonText="Hủy"
           secondaryButtonOnClick={onClose}
           primaryButtonText="Lưu quy tắc môn & Tính CLO ngay"
-          primaryButtonProps={{ disabled: busy }}
+          primaryButtonProps={{
+            disabled: busy || (inferWizard.inferResult.errors?.length ?? 0) > 0,
+          }}
           primaryButtonOnClick={() => {
             onConfirm(inferWizard.file, inferWizard.draft, classCode);
           }}
@@ -105,6 +107,23 @@ export const CourseInferWizardModal: React.FC<CourseInferWizardModalProps> = ({
                   );
                 })}
               </Box>
+
+              {(inferWizard.inferResult.errors?.length ?? 0) > 0 && (
+                <SectionHelper
+                  skin="danger"
+                  title={`Đã chặn tính điểm — Tệp còn ${inferWizard.inferResult.errors?.length} lỗi ảnh hưởng kết quả`}
+                  size="small"
+                  fullWidth
+                >
+                  <Box direction="vertical" gap="SP1">
+                    {inferWizard.inferResult.errors?.map((errMsg, idx) => (
+                      <Text key={idx} size="small">
+                        • {errMsg}
+                      </Text>
+                    ))}
+                  </Box>
+                </SectionHelper>
+              )}
 
               {inferWizard.inferResult.anomalies.map((an, idx) => (
                 <SectionHelper key={idx} skin="danger" size="small" fullWidth>

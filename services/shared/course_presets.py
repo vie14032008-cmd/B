@@ -720,6 +720,58 @@ def resolve_course_preset(course_code: str, override_preset: Any = None) -> Cour
     return get_course_preset(course_code)
 
 
+def validate_course_preset_weights(preset: CoursePreset, tolerance: float = 0.005) -> list[str]:
+    """Validate that course preset QT/CK and criterion weights sum to 100% (1.0)."""
+    errors: list[str] = []
+    if preset.has_ck:
+        comp_sum = round(preset.qt_weight + preset.ck_weight, 6)
+        if abs(comp_sum - 1.0) > tolerance:
+            errors.append(
+                f"[Cấu hình học phần '{preset.code}'] Tổng trọng số QT ({preset.qt_weight*100:g}%) + CK ({preset.ck_weight*100:g}%) = {comp_sum*100:g}% (khác 100%). "
+                "Cách sửa: Điều chỉnh tỷ trọng QT và CK sao cho tổng đúng bằng 100%."
+            )
+    else:
+        if abs(preset.qt_weight - 1.0) > tolerance:
+            errors.append(
+                f"[Cấu hình học phần '{preset.code}'] Học phần 100% Quá trình nhưng trọng số QT = {preset.qt_weight*100:g}% (khác 100%). "
+                "Cách sửa: Đặt trọng số QT = 100% (1.0) và CK = 0%."
+            )
+
+    if not preset.criteria:
+        errors.append(
+            f"[Cấu hình học phần '{preset.code}'] Chưa có tiêu chí đánh giá nào. "
+            "Cách sửa: Bổ sung ít nhất 1 cột tiêu chí đánh giá với tổng trọng số bằng 100%."
+        )
+        return errors
+
+    hp_sum = round(sum(c.weight_hp for c in preset.criteria), 6)
+    if abs(hp_sum - 1.0) > tolerance:
+        errors.append(
+            f"[Cấu hình học phần '{preset.code}'] Tổng trọng số các tiêu chí trong học phần = {hp_sum*100:g}% (khác 100%). "
+            "Cách sửa: Cập nhật trọng số học phần của các tiêu chí sao cho tổng bằng 100%."
+        )
+
+    qt_criteria = [c for c in preset.criteria if c.component == "QT"]
+    if qt_criteria and all(c.scoring_mode == "weighted_10" for c in qt_criteria):
+        qt_w_sum = round(sum(c.weight_in_component for c in qt_criteria), 6)
+        if abs(qt_w_sum - 1.0) > tolerance:
+            errors.append(
+                f"[Cấu hình học phần '{preset.code}', thành phần QT] Tổng trọng số tiêu chí Quá trình = {qt_w_sum*100:g}% (khác 100%). "
+                "Cách sửa: Chỉnh trọng số các cột tiêu chí QT sao cho tổng bằng 100%."
+            )
+
+    ck_criteria = [c for c in preset.criteria if c.component == "CK"]
+    if preset.has_ck and ck_criteria and all(c.scoring_mode == "weighted_10" for c in ck_criteria):
+        ck_w_sum = round(sum(c.weight_in_component for c in ck_criteria), 6)
+        if abs(ck_w_sum - 1.0) > tolerance:
+            errors.append(
+                f"[Cấu hình học phần '{preset.code}', thành phần CK] Tổng trọng số tiêu chí Cuối kỳ = {ck_w_sum*100:g}% (khác 100%). "
+                "Cách sửa: Chỉnh trọng số các cột tiêu chí CK sao cho tổng bằng 100%."
+            )
+
+    return errors
+
+
 def export_builtin_presets_json(target_path: Path | str | None = None) -> Path:
     """Export built-in COURSE_PRESETS as a canonical JSON Single Source of Truth for polyglot engines."""
     dest = Path(target_path) if target_path else (Path(__file__).resolve().parent / "builtin_course_presets.json")

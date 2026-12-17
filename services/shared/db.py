@@ -117,6 +117,8 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 raw_scores_json TEXT NOT NULL,
                 source_cells_json TEXT NOT NULL,
                 absent_fields_json TEXT NOT NULL DEFAULT '[]',
+                missing_fields_json TEXT NOT NULL DEFAULT '[]',
+                exempt_fields_json TEXT NOT NULL DEFAULT '[]',
                 is_absent INTEGER NOT NULL DEFAULT 0,
                 excel_qt REAL,
                 excel_ck REAL,
@@ -125,6 +127,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 calc_qt REAL,
                 calc_ck_raw REAL,
                 calc_ck REAL,
+                calc_total_raw REAL,
                 calc_total REAL,
                 calc_total_mround REAL,
                 letter_grade TEXT NOT NULL DEFAULT 'F',
@@ -132,6 +135,9 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 clo_passed_json TEXT NOT NULL,
                 has_discrepancy INTEGER NOT NULL DEFAULT 0,
                 discrepancy_fields_json TEXT NOT NULL DEFAULT '[]',
+                missing_excel_fields_json TEXT NOT NULL DEFAULT '[]',
+                reconciliation_status TEXT NOT NULL DEFAULT 'full_match',
+                reconciliation_label TEXT NOT NULL DEFAULT 'Khớp hoàn toàn',
                 UNIQUE(batch_id, student_id)
             );
 
@@ -168,12 +174,24 @@ def init_db(db_path: Optional[Path] = None) -> None:
             """
             )
 
-            # Safe ALTER TABLE migration for existing DBs lacking faculty_code / department_code on batches
+            # Safe ALTER TABLE migration for existing DBs lacking newer columns
             existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(batches)").fetchall()}
             if "faculty_code" not in existing_cols:
                 conn.execute("ALTER TABLE batches ADD COLUMN faculty_code TEXT NOT NULL DEFAULT 'CNTT'")
             if "department_code" not in existing_cols:
                 conn.execute("ALTER TABLE batches ADD COLUMN department_code TEXT NOT NULL DEFAULT 'BM_KHDL'")
+
+            st_cols = {row["name"] for row in conn.execute("PRAGMA table_info(student_scores)").fetchall()}
+            for col_name, col_ddl in [
+                ("missing_fields_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("exempt_fields_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("calc_total_raw", "REAL"),
+                ("missing_excel_fields_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("reconciliation_status", "TEXT NOT NULL DEFAULT 'full_match'"),
+                ("reconciliation_label", "TEXT NOT NULL DEFAULT 'Khớp hoàn toàn'"),
+            ]:
+                if col_name not in st_cols:
+                    conn.execute(f"ALTER TABLE student_scores ADD COLUMN {col_name} {col_ddl}")
 
             now = _now_iso()
             for code, preset in COURSE_PRESETS.items():
@@ -381,12 +399,14 @@ def list_custom_course_codes_for_user(
 _STUDENT_SCORE_INSERT_SQL = """
     INSERT INTO student_scores (
         batch_id, row_no, student_id, last_name, first_name, class_name,
-        raw_scores_json, source_cells_json, absent_fields_json, is_absent,
+        raw_scores_json, source_cells_json,
+        absent_fields_json, missing_fields_json, exempt_fields_json, is_absent,
         excel_qt, excel_ck, excel_total,
         calc_qt_raw, calc_qt, calc_ck_raw, calc_ck,
-        calc_total, calc_total_mround, letter_grade,
-        clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        calc_total_raw, calc_total, calc_total_mround, letter_grade,
+        clo_scores_json, clo_passed_json, has_discrepancy, discrepancy_fields_json,
+        missing_excel_fields_json, reconciliation_status, reconciliation_label
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -402,6 +422,8 @@ def _build_student_score_rows(batch_id: int, students: list[dict[str, Any]]) -> 
             json.dumps(st.get("raw_scores", {}), ensure_ascii=False),
             json.dumps(st.get("source_cells", {}), ensure_ascii=False),
             json.dumps(st.get("absent_fields", []), ensure_ascii=False),
+            json.dumps(st.get("missing_fields", []), ensure_ascii=False),
+            json.dumps(st.get("exempt_fields", []), ensure_ascii=False),
             1 if st.get("is_absent") else 0,
             st.get("excel_qt"),
             st.get("excel_ck"),
@@ -410,6 +432,7 @@ def _build_student_score_rows(batch_id: int, students: list[dict[str, Any]]) -> 
             st.get("calc_qt"),
             st.get("calc_ck_raw"),
             st.get("calc_ck"),
+            st.get("calc_total_raw"),
             st.get("calc_total"),
             st.get("calc_total_mround"),
             st.get("letter_grade", "F"),
@@ -417,6 +440,9 @@ def _build_student_score_rows(batch_id: int, students: list[dict[str, Any]]) -> 
             json.dumps(st.get("clo_passed", {}), ensure_ascii=False),
             1 if st.get("has_discrepancy") else 0,
             json.dumps(st.get("discrepancy_fields", []), ensure_ascii=False),
+            json.dumps(st.get("missing_excel_fields", []), ensure_ascii=False),
+            st.get("reconciliation_status", "full_match"),
+            st.get("reconciliation_label", "Khớp hoàn toàn"),
         )
         for st in students
     ]
@@ -623,9 +649,41 @@ def get_batch_detail(
             (batch_id,),
         ).fetchone()
 
+        summary_obj = json.loads(b["summary_json"] or "{}")
+        summary_clos = summary_obj.get("clos") or {}
+
         students: list[dict[str, Any]] = []
         for s in st_rows:
             sid = s["student_id"]
+            clo_scores = json.loads(s["clo_scores_json"])
+            clo_passed = json.loads(s["clo_passed_json"])
+            discrepancy_fields = json.loads(s["discrepancy_fields_json"])
+            reconciled_values = dec_by_sid.get(sid, {})
+            has_disc = bool(s["has_discrepancy"])
+            missing_excel_fields = json.loads(s["missing_excel_fields_json"] or "[]")
+            rec_status = s["reconciliation_status"] or "full_match"
+            rec_label = s["reconciliation_label"] or "Khớp hoàn toàn"
+            if has_disc and discrepancy_fields and all(f in reconciled_values for f in discrepancy_fields):
+                rec_status = "reconciled"
+                rec_label = "Đã đối soát"
+
+            clo_details: dict[str, dict[str, Any]] = {}
+            for clo_code, c_meta in summary_clos.items():
+                earned = round(float(clo_scores.get(clo_code, 0.0)), 4)
+                max_pt = float(c_meta.get("max_point", 0.0))
+                thresh_pt = float(c_meta.get("threshold_point", 0.0))
+                pct = round((earned / max_pt) * 100.0, 1) if max_pt > 0 else 0.0
+                passed = bool(clo_passed.get(clo_code, False))
+                clo_details[clo_code] = {
+                    "clo_code": clo_code,
+                    "earned": earned,
+                    "max_point": max_pt,
+                    "pct": pct,
+                    "threshold_point": thresh_pt,
+                    "passed": passed,
+                    "status_label": "Đạt" if passed else "Chưa đạt",
+                }
+
             students.append(
                 {
                     "row_no": s["row_no"],
@@ -637,6 +695,8 @@ def get_batch_detail(
                     "raw_scores": json.loads(s["raw_scores_json"]),
                     "source_cells": json.loads(s["source_cells_json"]),
                     "absent_fields": json.loads(s["absent_fields_json"]),
+                    "missing_fields": json.loads(s["missing_fields_json"] or "[]"),
+                    "exempt_fields": json.loads(s["exempt_fields_json"] or "[]"),
                     "is_absent": bool(s["is_absent"]),
                     "excel_qt": s["excel_qt"],
                     "excel_ck": s["excel_ck"],
@@ -645,14 +705,19 @@ def get_batch_detail(
                     "calc_qt": s["calc_qt"],
                     "calc_ck_raw": s["calc_ck_raw"],
                     "calc_ck": s["calc_ck"],
+                    "calc_total_raw": s["calc_total_raw"],
                     "calc_total": s["calc_total"],
                     "calc_total_mround": s["calc_total_mround"],
                     "letter_grade": s["letter_grade"],
-                    "clo_scores": json.loads(s["clo_scores_json"]),
-                    "clo_passed": json.loads(s["clo_passed_json"]),
-                    "has_discrepancy": bool(s["has_discrepancy"]),
-                    "discrepancy_fields": json.loads(s["discrepancy_fields_json"]),
-                    "reconciled_values": dec_by_sid.get(sid, {}),
+                    "clo_scores": clo_scores,
+                    "clo_passed": clo_passed,
+                    "clo_details": clo_details,
+                    "has_discrepancy": has_disc,
+                    "discrepancy_fields": discrepancy_fields,
+                    "missing_excel_fields": missing_excel_fields,
+                    "reconciliation_status": rec_status,
+                    "reconciliation_label": rec_label,
+                    "reconciled_values": reconciled_values,
                 }
             )
 
@@ -680,7 +745,7 @@ def get_batch_detail(
             "warnings": json.loads(b["warnings_json"] or "[]"),
             "anomalies": anomalies,
             "extracted_documents": json.loads(b["extracted_docs_json"] or "[]"),
-            "summary": json.loads(b["summary_json"] or "{}"),
+            "summary": summary_obj,
             "students": students,
             "decisions": decisions,
         }
@@ -750,7 +815,14 @@ def save_reconciliation_decision(
         return dict(row)
 
 
-def finalize_batch(batch_id: int, db_path: Optional[Path] = None) -> dict[str, Any]:
+def finalize_batch(
+    batch_id: int,
+    *,
+    confirm_missing_scores: bool = False,
+    missing_score_rule: str = "",
+    confirmed_by: str = "",
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
     detail = get_batch_detail(batch_id, db_path=db_path)
     if detail is None:
         raise LookupError(f"Batch {batch_id} không tồn tại.")
@@ -769,10 +841,37 @@ def finalize_batch(batch_id: int, db_path: Optional[Path] = None) -> dict[str, A
             "Còn sinh viên có chênh lệch chưa được đối soát: " + ", ".join(missing[:10])
         )
 
+    # Require explicit lecturer confirmation when blank ("Thiếu điểm") or exempt ("Miễn (M)") cells remain
+    unconfirmed_missing: list[str] = []
+    for st in detail["students"]:
+        mf = list(st.get("missing_fields") or [])
+        ef = list(st.get("exempt_fields") or [])
+        if mf:
+            unconfirmed_missing.append(f"{st['student_id']} (Thiếu điểm: {', '.join(mf)})")
+        if ef:
+            unconfirmed_missing.append(f"{st['student_id']} (Miễn (M): {', '.join(ef)})")
+
+    if unconfirmed_missing and not confirm_missing_scores:
+        raise ValueError(
+            "Còn sinh viên có ô 'Thiếu điểm' hoặc 'Miễn (M)' chưa có quy tắc xử lý được xác nhận trước khi chốt: "
+            + "; ".join(unconfirmed_missing[:10])
+            + ". Vui lòng bổ sung điểm hoặc xác nhận quy tắc xử lý (confirm_missing_scores=true)."
+        )
+
     now = _now_iso()
     with get_conn(db_path) as conn:
-        conn.execute(
-            "UPDATE batches SET status = 'finalized', updated_at = ? WHERE id = ?",
-            (now, batch_id),
-        )
+        if unconfirmed_missing and confirm_missing_scores:
+            warnings = list(detail.get("warnings") or [])
+            rule_txt = (missing_score_rule or "Giảng viên xác nhận giữ nguyên xử lý hiện hành cho ô Thiếu điểm / Miễn (M).").strip()
+            actor = f" ({confirmed_by})" if confirmed_by else ""
+            warnings.append(f"Xác nhận chốt sổ{actor}: {rule_txt}")
+            conn.execute(
+                "UPDATE batches SET status = 'finalized', warnings_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(warnings, ensure_ascii=False), now, batch_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE batches SET status = 'finalized', updated_at = ? WHERE id = ?",
+                (now, batch_id),
+            )
     return get_batch_detail(batch_id, db_path=db_path)  # type: ignore[return-value]

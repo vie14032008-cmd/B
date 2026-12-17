@@ -26,6 +26,7 @@ from services.shared.schemas import (
     CloSummaryItem,
     CoursePreset,
     ParsedStudentRecord,
+    StudentCloDetail,
 )
 
 __all__ = [
@@ -71,7 +72,7 @@ def _compute_component_raw(
 def _compute_component_scores(
     preset: CoursePreset,
     raw_scores: dict[str, Optional[float]],
-) -> tuple[Decimal, Decimal, Optional[Decimal], Optional[Decimal], Decimal, Decimal]:
+) -> tuple[Decimal, Decimal, Optional[Decimal], Optional[Decimal], Decimal, Decimal, Decimal]:
     qt_criteria = [c for c in preset.criteria if c.component == "QT"]
     ck_criteria = [c for c in preset.criteria if c.component == "CK"]
 
@@ -82,15 +83,17 @@ def _compute_component_scores(
         ck_raw: Optional[Decimal] = _compute_component_raw(ck_criteria, raw_scores)
         calc_ck: Optional[Decimal] = mround_half_step(ck_raw, QT06_HALF_STEP)
         avg = calc_qt * Decimal(str(preset.qt_weight)) + calc_ck * Decimal(str(preset.ck_weight))
+        calc_total_raw = avg
         calc_total = round_one_decimal(avg)
         calc_total_mround = mround_half_step(avg, QT06_HALF_STEP)
     else:
         ck_raw = None
         calc_ck = None
+        calc_total_raw = calc_qt
         calc_total = round_one_decimal(calc_qt)
         calc_total_mround = calc_qt
 
-    return qt_raw, calc_qt, ck_raw, calc_ck, calc_total, calc_total_mround
+    return qt_raw, calc_qt, ck_raw, calc_ck, calc_total_raw, calc_total, calc_total_mround
 
 
 def _compute_clo_scores(
@@ -151,11 +154,48 @@ def _detect_score_discrepancies(
     return fields
 
 
+def _evaluate_reconciliation_state(
+    preset: CoursePreset,
+    record: ParsedStudentRecord,
+    discrepancy_fields: list[str],
+) -> tuple[list[str], str, str]:
+    """Return (missing_excel_fields, reconciliation_status, reconciliation_label)."""
+    missing_excel: list[str] = []
+    if record.excel_qt is None:
+        missing_excel.append("QT")
+    if preset.has_ck and record.excel_ck is None:
+        missing_excel.append("CK")
+    if record.excel_total is None:
+        missing_excel.append("HP")
+
+    if discrepancy_fields:
+        return missing_excel, "discrepancy", f"Lệch {', '.join(discrepancy_fields)}"
+    if missing_excel == ["HP"]:
+        return (
+            missing_excel,
+            "partial_missing_total",
+            "Khớp một phần – thiếu điểm học phần từ Excel",
+        )
+    if missing_excel:
+        name_map = {
+            "QT": "điểm quá trình",
+            "CK": "điểm cuối kỳ",
+            "HP": "điểm học phần",
+        }
+        missing_txt = ", ".join(name_map.get(f, f) for f in missing_excel)
+        return (
+            missing_excel,
+            "partial_missing_excel",
+            f"Khớp một phần – thiếu {missing_txt} từ Excel",
+        )
+    return [], "full_match", "Khớp hoàn toàn"
+
+
 def calculate_student(
     preset: CoursePreset,
     record: ParsedStudentRecord,
 ) -> CalculatedStudentDTO:
-    qt_raw, calc_qt, ck_raw, calc_ck, calc_total, calc_total_mround = _compute_component_scores(
+    qt_raw, calc_qt, ck_raw, calc_ck, calc_total_raw, calc_total, calc_total_mround = _compute_component_scores(
         preset, record.raw_scores
     )
     clo_totals = _compute_clo_scores(preset, record.raw_scores)
@@ -163,11 +203,33 @@ def calculate_student(
     _append_bm06_dual_subscores(preset.code, record.raw_scores, calc_ck, clo_scores)
 
     ind_thresh = Decimal(str(preset.individual_threshold))
-    clo_passed = {
-        clo.code: quantize_4(clo_totals[clo.code]) >= quantize_4(Decimal(str(clo.max_point)) * ind_thresh)
-        for clo in preset.clos
-    }
+    clo_passed: dict[str, bool] = {}
+    clo_details: dict[str, StudentCloDetail] = {}
+    for clo in preset.clos:
+        max_dec = Decimal(str(clo.max_point))
+        earned_dec = quantize_4(clo_totals[clo.code])
+        thresh_dec = quantize_4(max_dec * ind_thresh)
+        passed = earned_dec >= thresh_dec
+        clo_passed[clo.code] = passed
+        pct_val = (
+            float(((earned_dec / max_dec) * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+            if max_dec > 0
+            else 0.0
+        )
+        clo_details[clo.code] = StudentCloDetail(
+            clo_code=clo.code,
+            earned=float(earned_dec),
+            max_point=float(clo.max_point),
+            pct=pct_val,
+            threshold_point=round(clo.max_point * preset.individual_threshold, 2),
+            passed=passed,
+            status_label="Đạt" if passed else "Chưa đạt",
+        )
+
     discrepancy_fields = _detect_score_discrepancies(preset, record, calc_qt, calc_ck, calc_total)
+    missing_excel_fields, rec_status, rec_label = _evaluate_reconciliation_state(
+        preset, record, discrepancy_fields
+    )
     letter = score_to_letter_grade(calc_total, is_absent=record.is_absent)
 
     return CalculatedStudentDTO(
@@ -180,6 +242,8 @@ def calculate_student(
         raw_scores=record.raw_scores,
         source_cells=record.source_cells,
         absent_fields=record.absent_fields,
+        missing_fields=record.missing_fields,
+        exempt_fields=record.exempt_fields,
         is_absent=record.is_absent,
         excel_qt=record.excel_qt,
         excel_ck=record.excel_ck,
@@ -188,41 +252,58 @@ def calculate_student(
         calc_qt=float(calc_qt),
         calc_ck_raw=float(quantize_4(ck_raw)) if ck_raw is not None else None,
         calc_ck=float(calc_ck) if calc_ck is not None else None,
+        calc_total_raw=float(quantize_4(calc_total_raw)),
         calc_total=float(calc_total),
         calc_total_mround=float(calc_total_mround),
         letter_grade=letter,
         clo_scores=clo_scores,
         clo_passed=clo_passed,
+        clo_details=clo_details,
         has_discrepancy=bool(discrepancy_fields),
         discrepancy_fields=discrepancy_fields,
+        missing_excel_fields=missing_excel_fields,
+        reconciliation_status=rec_status,  # type: ignore[arg-type]
+        reconciliation_label=rec_label,
         reconciled_values={},
     )
 
 
 def _summarize_class_attainment(
     preset: CoursePreset,
-    items: Iterable[tuple[str, bool, bool, dict[str, bool], Optional[float]]],
+    items: Iterable[tuple[str, bool, bool, bool, bool, str, dict[str, bool], Optional[float]]],
 ) -> BatchSummaryDTO:
     """Shared class-level aggregation for both CalculatedStudentDTO and persisted student dicts."""
     materialized = list(items)
     total_students = len(materialized)
     grade_dist = {g: 0 for g in HUTECH_GRADE_ORDER}
     absent_count = 0
+    missing_score_student_count = 0
+    exempt_student_count = 0
     discrepancy_count = 0
+    partial_reconciliation_count = 0
+    full_match_count = 0
     score_sum = 0.0
 
-    for letter, is_abs, has_disc, _, calc_total in materialized:
+    for letter, is_abs, has_missing, has_exempt, has_disc, rec_status, _, calc_total in materialized:
         grade_dist[letter] = grade_dist.get(letter, 0) + 1
         if is_abs:
             absent_count += 1
+        if has_missing:
+            missing_score_student_count += 1
+        if has_exempt:
+            exempt_student_count += 1
         if has_disc:
             discrepancy_count += 1
+        if rec_status in ("partial_missing_total", "partial_missing_excel"):
+            partial_reconciliation_count += 1
+        elif rec_status == "full_match":
+            full_match_count += 1
         score_sum += calc_total or 0.0
 
     cls_thresh = Decimal(str(preset.class_threshold))
     clos_summary: dict[str, CloSummaryItem] = {}
     for clo in preset.clos:
-        passed_count = sum(1 for _, _, _, cp, _ in materialized if cp.get(clo.code))
+        passed_count = sum(1 for _, _, _, _, _, _, cp, _ in materialized if cp.get(clo.code))
         rate = Decimal(passed_count) / Decimal(total_students) if total_students > 0 else Decimal("0")
         clos_summary[clo.code] = CloSummaryItem(
             clo_code=clo.code,
@@ -239,7 +320,13 @@ def _summarize_class_attainment(
     return BatchSummaryDTO(
         total_students=total_students,
         absent_count=absent_count,
+        missing_score_student_count=missing_score_student_count,
+        exempt_student_count=exempt_student_count,
         discrepancy_count=discrepancy_count,
+        partial_reconciliation_count=partial_reconciliation_count,
+        full_match_count=full_match_count,
+        individual_threshold_pct=round(preset.individual_threshold * 100.0, 1),
+        class_threshold_pct=round(preset.class_threshold * 100.0, 1),
         clos=clos_summary,
         grade_distribution=grade_dist,
         average_score=avg_score,
@@ -256,7 +343,16 @@ def calculate_batch(
     summary = _summarize_class_attainment(
         resolved_preset,
         (
-            (st.letter_grade, st.is_absent, st.has_discrepancy, st.clo_passed, st.calc_total)
+            (
+                st.letter_grade,
+                st.is_absent,
+                bool(st.missing_fields),
+                bool(st.exempt_fields),
+                st.has_discrepancy,
+                st.reconciliation_status,
+                st.clo_passed,
+                st.calc_total,
+            )
             for st in calculated
         ),
     )
@@ -276,7 +372,10 @@ def recalculate_raw_dict(
             (
                 str(st.get("letter_grade", "F")),
                 bool(st.get("is_absent")),
+                bool(st.get("missing_fields")),
+                bool(st.get("exempt_fields")),
                 bool(st.get("has_discrepancy")),
+                str(st.get("reconciliation_status") or "full_match"),
                 dict(st.get("clo_passed") or {}),
                 st.get("calc_total"),
             )

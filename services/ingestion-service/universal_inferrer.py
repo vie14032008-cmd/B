@@ -41,6 +41,15 @@ def _split_name(full_name: str) -> tuple[str, str]:
     return " ".join(parts[:-1]), parts[-1]
 
 
+def _split_cell_ref(cell_ref: str) -> tuple[str, str]:
+    if "!" in cell_ref:
+        sheet, coord = cell_ref.split("!", 1)
+    else:
+        sheet, coord = "", cell_ref
+    col_l = re.sub(r"\d+", "", coord) or "?"
+    return sheet.strip("'"), col_l
+
+
 def _parse_score(
     val: Any,
     cell_ref: str,
@@ -49,27 +58,49 @@ def _parse_score(
     errors: list[str],
     warnings: list[str],
     max_val: float = 10.0,
-) -> tuple[Optional[float], bool]:
+) -> tuple[Optional[float], str]:
+    sheet, col_l = _split_cell_ref(cell_ref)
+    loc = f"[Sheet '{sheet}', dòng {row_no}, cột {col_l}]" if sheet else f"[Dòng {row_no}, cột {col_l}]"
     if val is None or (isinstance(val, str) and val.strip() == ""):
-        warnings.append(f"Dòng {row_no} ({cell_ref}): Ô điểm {field} đang trống.")
-        return None, False
+        warnings.append(
+            f"{loc} Ô điểm '{field}' đang trống — gắn nhãn 'Thiếu điểm' (phân biệt với điểm 0 hợp lệ, ô {cell_ref}). "
+            "Cách sửa: Bổ sung điểm hoặc xác nhận quy tắc xử lý trước khi chốt sổ."
+        )
+        return None, "missing"
     if isinstance(val, str):
         s = val.strip().upper()
         if s in ("V", "VẮNG", "VT", "VANG"):
-            warnings.append(f"Dòng {row_no} ({cell_ref}): Sinh viên vắng ({field} = {val}).")
-            return 0.0, True
+            warnings.append(
+                f"{loc} Sinh viên vắng ({field} = '{val.strip()}', ô {cell_ref}) — áp dụng quy tắc QT06 quy đổi 0 điểm."
+            )
+            return 0.0, "absent"
+        if s in ("M", "MIỄN", "MIEN", "MT", "MIỄN THI", "MIEN THI"):
+            warnings.append(
+                f"{loc} Sinh viên miễn đánh giá ({field} = '{val.strip()}', ô {cell_ref}) — gắn nhãn 'Miễn (M)', cần xác nhận quy tắc xử lý trước khi chốt sổ."
+            )
+            return None, "exempt"
         if s.startswith("#"):
-            errors.append(f"Dòng {row_no} ({cell_ref}): Lỗi công thức Excel '{val}' ở cột {field}.")
-            return None, False
+            errors.append(
+                f"{loc} Lỗi công thức Excel '{val}' ở cột '{field}' (ô {cell_ref}). "
+                f"Cách sửa: Sửa công thức lỗi hoặc nhập điểm hợp lệ trong [0, {max_val:g}]."
+            )
+            return None, "error"
         val = s.replace(",", ".")
     try:
         num = float(val)
     except (ValueError, TypeError):
-        errors.append(f"Dòng {row_no} ({cell_ref}): Giá trị '{val}' ở cột {field} không hợp lệ.")
-        return None, False
+        errors.append(
+            f"{loc} Giá trị '{val}' ở cột '{field}' không hợp lệ (ô {cell_ref}). "
+            f"Cách sửa: Nhập số trong [0, {max_val:g}], 'V' (vắng) hoặc 'M' (miễn)."
+        )
+        return None, "error"
     if num < 0.0 or num > max_val + 1e-6:
-        errors.append(f"Dòng {row_no} ({cell_ref}): Điểm {field} = {num} ngoài thang [0, {max_val}].")
-    return num, False
+        errors.append(
+            f"{loc} Điểm '{field}' = {num:g} ngoài thang quy định [0, {max_val:g}] (ô {cell_ref}). "
+            f"Cách sửa: Nhập lại điểm hợp lệ trong khoảng từ 0 đến {max_val:g}."
+        )
+        return num, "error"
+    return num, "ok"
 
 
 def _parse_optional_float(val: Any) -> Optional[float]:
@@ -79,6 +110,8 @@ def _parse_optional_float(val: Any) -> Optional[float]:
         s = val.strip().upper()
         if s in ("V", "VẮNG", "VT", "VANG"):
             return 0.0
+        if s in ("M", "MIỄN", "MIEN", "MT", "MIỄN THI", "MIEN THI"):
+            return None
         if s.startswith("#"):
             return None
         val = s.replace(",", ".")
@@ -493,11 +526,55 @@ def _analyze_sheet(
                     )
                 )
 
-    # Read student rows from this sheet
+    # Read student rows from this sheet and flag student rows missing MSSV
+    mssv_col_l = openpyxl.utils.get_column_letter(mssv_col)
+    footer_markers = (
+        "tổng số",
+        "tổng cộng",
+        "trung bình",
+        "tp.hồ chí minh",
+        "tp. hồ chí minh",
+        "giảng viên",
+        "người lập",
+        "ghi chú",
+        "tỷ lệ",
+        "tỉ lệ",
+        "ngưỡng",
+        "điểm tối đa",
+        "ký tên",
+        "trưởng bộ môn",
+        "trưởng khoa",
+        "số sinh viên",
+        "số sv",
+        "ngày ",
+    )
     rows_out: list[dict[str, Any]] = []
+    missing_mssv_rows: list[tuple[int, str]] = []
     for r in range(data_start, ws_val.max_row + 1):
         sid = _norm_mssv(ws_val.cell(r, mssv_col).value)
         if not _looks_like_student_id(sid):
+            row_strs = [
+                str(ws_val.cell(r, c).value).strip().lower()
+                for c in range(1, min(14, ws_val.max_column + 1))
+                if isinstance(ws_val.cell(r, c).value, str) and ws_val.cell(r, c).value.strip()
+            ]
+            if any(m in " ".join(row_strs) for m in footer_markers):
+                if rows_out:
+                    break
+                continue
+            names = [str(ws_val.cell(r, c).value or "").strip() for c in filtered_name_cols]
+            name_preview = " ".join(p for p in names if p).strip()
+            if name_preview.lower() in ("tên gv", "ten gv", "giảng viên", "gv"):
+                if rows_out:
+                    break
+                continue
+            has_score_val = any(
+                isinstance(ws_val.cell(r, c["col"]).value, (int, float))
+                and not isinstance(ws_val.cell(r, c["col"]).value, bool)
+                for c in parsed_criteria
+            )
+            if not sid and (name_preview or has_score_val):
+                missing_mssv_rows.append((r, name_preview or "(có điểm nhưng trống họ tên)"))
             continue
         if len(filtered_name_cols) >= 2:
             last_name = str(ws_val.cell(r, filtered_name_cols[0]).value or "").strip()
@@ -508,7 +585,9 @@ def _analyze_sheet(
             last_name, first_name = "", ""
 
         tot_val = ws_val.cell(r, total_col_info["col"]).value if total_col_info else None
-        is_tot_absent = isinstance(tot_val, str) and tot_val.strip().upper() in ("V", "VẮNG", "VT", "VANG")
+        tot_up = tot_val.strip().upper() if isinstance(tot_val, str) else ""
+        is_tot_absent = tot_up in ("V", "VẮNG", "VT", "VANG")
+        is_tot_exempt = tot_up in ("M", "MIỄN", "MIEN", "MT", "MIỄN THI", "MIEN THI")
         rows_out.append(
             {
                 "row_no": r,
@@ -517,6 +596,7 @@ def _analyze_sheet(
                 "first_name": first_name,
                 "total_val": tot_val,
                 "is_tot_absent": is_tot_absent,
+                "is_tot_exempt": is_tot_exempt,
                 "raw_cells": {c["col_l"]: ws_val.cell(r, c["col"]).value for c in parsed_criteria},
             }
         )
@@ -525,11 +605,13 @@ def _analyze_sheet(
         "sheet": sname,
         "role": role,
         "hdr_row": hdr_row,
+        "mssv_col_l": mssv_col_l,
         "data_start": data_start,
         "total_col": total_col_info["col_l"] if total_col_info else None,
         "is_additive": is_additive,
         "criteria": parsed_criteria,
         "rows": rows_out,
+        "missing_mssv_rows": missing_mssv_rows,
     }
 
 
@@ -889,29 +971,83 @@ def _infer_and_parse_excel_impl(
             notes=inference_notes,
         )
 
+    # Validate missing MSSV rows and explicit header weight sums across analyzed sheets
+    for sh in qt_sheets + ck_sheets:
+        for mr, preview in sh.get("missing_mssv_rows", []):
+            mc = sh.get("mssv_col_l", "B")
+            errors.append(
+                f"[Sheet '{sh['sheet']}', dòng {mr}, cột {mc}] Thiếu MSSV cho dòng '{preview}' (ô {sh['sheet']}!{mc}{mr}). "
+                f"Cách sửa: Điền đầy đủ MSSV hợp lệ vào ô {sh['sheet']}!{mc}{mr} hoặc xóa dòng thừa."
+            )
+
+    if preset_override is None:
+        qt_weighted = [s for s in qt_sheets if not s["is_additive"]]
+        ck_weighted = [s for s in ck_sheets if not s["is_additive"]]
+        qt_all_hdr = bool(qt_weighted) and all(
+            c["hdr_w"] is not None for s in qt_weighted for c in s["criteria"]
+        )
+        ck_all_hdr = bool(ck_weighted) and all(
+            c["hdr_w"] is not None for s in ck_weighted for c in s["criteria"]
+        )
+        qt_sum_pct = round(sum((c["hdr_w"] or 0.0) * 100.0 for s in qt_weighted for c in s["criteria"]), 2)
+        ck_sum_pct = round(sum((c["hdr_w"] or 0.0) * 100.0 for s in ck_weighted for c in s["criteria"]), 2)
+        if has_ck and qt_all_hdr and ck_all_hdr:
+            per_sheet_ok = abs(qt_sum_pct - 100.0) <= 0.5 and abs(ck_sum_pct - 100.0) <= 0.5
+            combined_ok = abs((qt_sum_pct + ck_sum_pct) - 100.0) <= 0.5
+            if not per_sheet_ok and not combined_ok:
+                errors.append(
+                    f"[Tiêu đề trọng số QT/CK] Tổng trọng số tiêu chí không bằng 100% "
+                    f"(QT={qt_sum_pct:g}%, CK={ck_sum_pct:g}%, cộng gộp={round(qt_sum_pct + ck_sum_pct, 2):g}%). "
+                    "Cách sửa: Điều chỉnh tỷ trọng (%) trên tiêu đề sao cho mỗi sheet bằng 100% hoặc tổng QT+CK bằng 100%."
+                )
+        elif not has_ck and qt_all_hdr and abs(qt_sum_pct - 100.0) > 0.5:
+            sh0 = qt_weighted[0]
+            errors.append(
+                f"[Sheet '{sh0['sheet']}', dòng {sh0['hdr_row']}] Tổng trọng số tiêu chí trên tiêu đề là {qt_sum_pct:g}% (khác 100%). "
+                f"Cách sửa: Điều chỉnh tỷ trọng (%) các cột tiêu chí trên sheet '{sh0['sheet']}' sao cho tổng đúng bằng 100%."
+            )
+
     # Merge student rows across QT and CK sheets by MSSV
     primary_qt = qt_sheets[0] if qt_sheets else analyzed_sheets[0]
     ck_by_sid: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     for s in ck_sheets:
+        mc = s.get("mssv_col_l", "B")
         for row in s["rows"]:
-            ck_by_sid[row["student_id"]] = (s, row)
+            sid_ck = row["student_id"]
+            if sid_ck in ck_by_sid:
+                first_sh, first_row = ck_by_sid[sid_ck]
+                errors.append(
+                    f"[Sheet '{s['sheet']}', dòng {row['row_no']}, cột {mc}] Trùng MSSV '{sid_ck}' "
+                    f"(đã xuất hiện ở dòng {first_row['row_no']}, ô {first_sh['sheet']}!{mc}{first_row['row_no']}). "
+                    f"Cách sửa: Sửa lại MSSV bị trùng hoặc xóa dòng thừa tại {s['sheet']}!{mc}{row['row_no']}."
+                )
+                continue
+            ck_by_sid[sid_ck] = (s, row)
 
     bindings_by_sheet: dict[str, list[dict[str, Any]]] = {}
     for b in sheet_col_bindings:
         bindings_by_sheet.setdefault(b["sheet_info"]["sheet"], []).append(b)
 
     records: list[ParsedStudentRecord] = []
-    seen_ids: set[str] = set()
+    seen_ids: dict[str, int] = {}
+    qt_mc = primary_qt.get("mssv_col_l", "B")
     for row in primary_qt["rows"]:
         sid = row["student_id"]
         if sid in seen_ids:
-            errors.append(f"Dòng {row['row_no']}: Trùng MSSV '{sid}'.")
+            first_r = seen_ids[sid]
+            errors.append(
+                f"[Sheet '{primary_qt['sheet']}', dòng {row['row_no']}, cột {qt_mc}] Trùng MSSV '{sid}' "
+                f"(đã xuất hiện ở dòng {first_r}, ô {primary_qt['sheet']}!{qt_mc}{first_r}). "
+                f"Cách sửa: Sửa lại MSSV bị trùng hoặc xóa dòng thừa tại {primary_qt['sheet']}!{qt_mc}{row['row_no']}."
+            )
             continue
-        seen_ids.add(sid)
+        seen_ids[sid] = row["row_no"]
 
         raw_scores: dict[str, Optional[float]] = {}
         source_cells: dict[str, str] = {}
         absent_fields: list[str] = []
+        missing_fields: list[str] = []
+        exempt_fields: list[str] = []
 
         # Parse QT columns for this student
         for b in bindings_by_sheet.get(primary_qt["sheet"], []):
@@ -921,8 +1057,11 @@ def _infer_and_parse_excel_impl(
             if row["is_tot_absent"]:
                 raw_scores[key] = 0.0
                 absent_fields.append(key)
+            elif row.get("is_tot_exempt"):
+                raw_scores[key] = None
+                exempt_fields.append(key)
             else:
-                num, is_abs = _parse_score(
+                num, status = _parse_score(
                     row["raw_cells"].get(col_l),
                     cell_ref,
                     key,
@@ -932,8 +1071,12 @@ def _infer_and_parse_excel_impl(
                     max_val=b["max_raw"],
                 )
                 raw_scores[key] = num
-                if is_abs:
+                if status == "absent":
                     absent_fields.append(key)
+                elif status == "missing":
+                    missing_fields.append(key)
+                elif status == "exempt":
+                    exempt_fields.append(key)
             source_cells[key] = cell_ref
 
         excel_qt = 0.0 if row["is_tot_absent"] else _parse_optional_float(row["total_val"])
@@ -943,10 +1086,13 @@ def _infer_and_parse_excel_impl(
         if has_ck:
             ck_entry = ck_by_sid.get(sid)
             if ck_entry is None:
-                warnings.append(f"Dòng {row['row_no']}: Không thấy MSSV '{sid}' trong sheet Cuối kỳ.")
+                warnings.append(
+                    f"[Sheet '{primary_qt['sheet']}', dòng {row['row_no']}, cột {qt_mc}] Không thấy MSSV '{sid}' trong sheet Cuối kỳ."
+                )
             else:
                 ck_sheet, ck_row = ck_entry
                 is_ck_absent = ck_row["is_tot_absent"]
+                is_ck_exempt = bool(ck_row.get("is_tot_exempt"))
                 for b in bindings_by_sheet.get(ck_sheet["sheet"], []):
                     col_l = b["col_l"]
                     key = b["key"]
@@ -954,8 +1100,11 @@ def _infer_and_parse_excel_impl(
                     if is_ck_absent:
                         raw_scores[key] = 0.0
                         absent_fields.append(key)
+                    elif is_ck_exempt:
+                        raw_scores[key] = None
+                        exempt_fields.append(key)
                     else:
-                        num, is_abs = _parse_score(
+                        num, status = _parse_score(
                             ck_row["raw_cells"].get(col_l),
                             cell_ref,
                             key,
@@ -965,8 +1114,12 @@ def _infer_and_parse_excel_impl(
                             max_val=b["max_raw"],
                         )
                         raw_scores[key] = num
-                        if is_abs:
+                        if status == "absent":
                             absent_fields.append(key)
+                        elif status == "missing":
+                            missing_fields.append(key)
+                        elif status == "exempt":
+                            exempt_fields.append(key)
                     source_cells[key] = cell_ref
                 excel_ck = 0.0 if is_ck_absent else _parse_optional_float(ck_row["total_val"])
 
@@ -985,6 +1138,8 @@ def _infer_and_parse_excel_impl(
                 raw_scores=raw_scores,
                 source_cells=source_cells,
                 absent_fields=sorted(set(absent_fields)),
+                missing_fields=sorted(set(missing_fields)),
+                exempt_fields=sorted(set(exempt_fields)),
                 is_absent=overall_absent,
                 excel_qt=excel_qt,
                 excel_ck=excel_ck,

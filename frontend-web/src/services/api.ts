@@ -40,6 +40,28 @@ export interface ApiResult<T> {
   metric: ApiMetric;
 }
 
+export class Qt06ApiError extends Error {
+  status: number;
+  code?: string;
+  errors: string[];
+  warnings: string[];
+
+  constructor(
+    message: string,
+    status: number,
+    errors: string[] = [],
+    warnings: string[] = [],
+    code?: string
+  ) {
+    super(message);
+    this.name = "Qt06ApiError";
+    this.status = status;
+    this.code = code;
+    this.errors = errors;
+    this.warnings = warnings;
+  }
+}
+
 const DEFAULT_GATEWAY = import.meta.env.VITE_API_URL ?? "";
 const TOKEN_STORAGE_KEY = "qt06_auth_token";
 const USER_STORAGE_KEY = "qt06_auth_user";
@@ -166,8 +188,37 @@ export class Qt06ApiClient {
       const procRaw = res.headers.get("X-Process-Time-Ms");
       const proc = procRaw ? Number.parseFloat(procRaw) : null;
       if (!res.ok) {
-        const msg = await res.text().catch(() => res.statusText);
-        throw new Error(`HTTP ${res.status}: ${msg}`);
+        const rawText = await res.text().catch(() => res.statusText);
+        try {
+          const parsed = JSON.parse(rawText) as {
+            detail?:
+              | string
+              | {
+                  code?: string;
+                  message?: string;
+                  errors?: string[];
+                  warnings?: string[];
+                };
+          };
+          if (parsed?.detail && typeof parsed.detail === "object") {
+            const d = parsed.detail;
+            throw new Qt06ApiError(
+              d.message || `HTTP ${res.status}`,
+              res.status,
+              Array.isArray(d.errors) ? d.errors : [],
+              Array.isArray(d.warnings) ? d.warnings : [],
+              d.code
+            );
+          }
+          if (typeof parsed?.detail === "string") {
+            throw new Qt06ApiError(parsed.detail, res.status);
+          }
+        } catch (parseErr) {
+          if (parseErr instanceof Qt06ApiError) {
+            throw parseErr;
+          }
+        }
+        throw new Qt06ApiError(`HTTP ${res.status}: ${rawText}`, res.status);
       }
       const json = (await res.json()) as T;
       return {
@@ -196,6 +247,9 @@ export class Qt06ApiClient {
       this.persistSession(res.json);
       return { data: res.json, metric: res.metric };
     } catch (err) {
+      if (err instanceof Qt06ApiError && (err.status === 401 || err.status === 403)) {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : "";
       if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403")) {
         throw err;
@@ -416,7 +470,10 @@ export class Qt06ApiClient {
         { method: "POST" }
       );
       return { data: res.json, metric: res.metric };
-    } catch {
+    } catch (err) {
+      if (err instanceof Qt06ApiError && err.status >= 400 && err.status < 500) {
+        throw err;
+      }
       const snap = structuredClone(OFFLINE_BATCH_MAP[courseCode]);
       this.offlineBatches.set(String(snap.id), snap);
       return {
@@ -454,6 +511,9 @@ export class Qt06ApiClient {
       );
       return { data: res.json, metric: res.metric };
     } catch (err) {
+      if (err instanceof Qt06ApiError && err.status >= 400 && err.status < 500) {
+        throw err;
+      }
       const code = (["CMP6086", "CMP1048", "COS120", "COS321"].includes(courseCode)
         ? courseCode
         : "CMP6086") as CourseCode;
@@ -523,7 +583,10 @@ export class Qt06ApiClient {
         }
       );
       return { data: res.json, metric: res.metric };
-    } catch {
+    } catch (err) {
+      if (err instanceof Qt06ApiError && err.status >= 400 && err.status < 500) {
+        throw err;
+      }
       const batch = this.offlineBatches.get(String(batchId));
       if (batch) {
         const st = batch.students.find((s) => s.student_id === studentId);
@@ -590,14 +653,32 @@ export class Qt06ApiClient {
     }
   }
 
-  async finalizeBatch(batchId: number | string): Promise<ApiResult<BatchDetailDTO | { status: string }>> {
+  async finalizeBatch(
+    batchId: number | string,
+    options?: { confirm_missing_scores?: boolean; missing_score_rule?: string }
+  ): Promise<ApiResult<BatchDetailDTO | { status: string }>> {
     try {
+      const hasBody = Boolean(options);
       const res = await this.request<BatchDetailDTO | { status: string }>(
         `/api/v1/batches/${encodeURIComponent(String(batchId))}/finalize`,
-        { method: "POST" }
+        {
+          method: "POST",
+          ...(hasBody
+            ? {
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  confirm_missing_scores: Boolean(options?.confirm_missing_scores),
+                  missing_score_rule: options?.missing_score_rule ?? "",
+                }),
+              }
+            : {}),
+        }
       );
       return { data: res.json, metric: res.metric };
-    } catch {
+    } catch (err) {
+      if (err instanceof Qt06ApiError && err.status >= 400 && err.status < 500) {
+        throw err;
+      }
       const batch = this.offlineBatches.get(String(batchId));
       if (batch) {
         batch.status = "finalized";

@@ -10,8 +10,8 @@ import {
   Text,
 } from "@wix/design-system";
 import { AuthGate } from "./components/AuthGate";
-import { WorkspaceTab } from "./components/WorkspaceTab";
-import { apiClient } from "./services/api";
+import { WorkspaceTab, type UploadValidationReport } from "./components/WorkspaceTab";
+import { apiClient, Qt06ApiError } from "./services/api";
 import { OFFLINE_COURSES } from "./data/offlineFallback";
 import hutechLogoUrl from "./assets/hutech-logo.png";
 import type {
@@ -65,6 +65,8 @@ export const App: React.FC = () => {
   const [activeBatch, setActiveBatch] = useState<BatchDetailDTO | null>(null);
   const [aiInsights, setAiInsights] = useState<BatchAiInsightsDTO | null>(null);
   const [pendingAgentPrompt, setPendingAgentPrompt] = useState<string | null>(null);
+  const [uploadValidationReport, setUploadValidationReport] =
+    useState<UploadValidationReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [exportingKind, setExportingKind] = useState<string | null>(null);
   const sseDebounceRef = useRef<number | null>(null);
@@ -184,6 +186,7 @@ export const App: React.FC = () => {
       setActiveBatch(null);
       setBatches([]);
       setBanner(null);
+      setUploadValidationReport(null);
       setUser(res.data.user);
       setActiveTabId(2);
     } catch (err) {
@@ -202,6 +205,7 @@ export const App: React.FC = () => {
       const res = await apiClient.register(payload);
       setActiveBatch(null);
       setBatches([]);
+      setUploadValidationReport(null);
       setUser(res.data.user);
       setActiveTabId(2);
       setBanner({
@@ -225,12 +229,14 @@ export const App: React.FC = () => {
     setActiveBatch(null);
     setBatches([]);
     setBanner(null);
+    setUploadValidationReport(null);
     setAuthError(null);
     setActiveTabId(1);
   };
 
   const handleTriggerDemo = async (courseCode: CourseCode) => {
     setBusy(true);
+    setUploadValidationReport(null);
     try {
       const res = await apiClient.triggerDemoBatch(courseCode);
       setActiveBatch(res.data);
@@ -242,6 +248,13 @@ export const App: React.FC = () => {
         text: `Đã nạp dữ liệu thực tế ${courseCode} (${res.data.student_count} sinh viên) — chuyển sang tab Kết quả CLO.`,
       });
     } catch (err) {
+      if (err instanceof Qt06ApiError && err.errors.length > 0) {
+        setUploadValidationReport({
+          message: err.message,
+          errors: err.errors,
+          warnings: err.warnings,
+        });
+      }
       setBanner({
         skin: "danger",
         text: `Không thể nạp demo ${courseCode}: ${
@@ -259,6 +272,7 @@ export const App: React.FC = () => {
     classCode: string
   ) => {
     setBusy(true);
+    setUploadValidationReport(null);
     try {
       const res = await apiClient.uploadBatch(file, courseCode, classCode);
       setActiveBatch(res.data);
@@ -275,9 +289,21 @@ export const App: React.FC = () => {
         text: `Đã xử lý tệp ${file.name} cho ${res.data.course_code} (${res.data.student_count} sinh viên).`,
       });
     } catch (err) {
+      if (err instanceof Qt06ApiError && err.errors.length > 0) {
+        setUploadValidationReport({
+          message: err.message,
+          errors: err.errors,
+          warnings: err.warnings,
+        });
+      } else {
+        setUploadValidationReport({
+          message: err instanceof Error ? err.message : "Tệp đầu vào không hợp lệ.",
+          errors: [err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền truy cập."],
+        });
+      }
       setBanner({
         skin: "danger",
-        text: `Nạp tệp thất bại: ${
+        text: `Đã chặn tính điểm: ${
           err instanceof Error ? err.message : "Lỗi định dạng hoặc quyền"
         }`,
       });
@@ -306,12 +332,9 @@ export const App: React.FC = () => {
     classCode: string
   ) => {
     setBusy(true);
+    setUploadValidationReport(null);
     try {
-      try {
-        await apiClient.saveCoursePreset(preset);
-      } catch {
-        // Fallback: uploadBatch also transmits custom_preset_json and upserts in Gateway
-      }
+      await apiClient.saveCoursePreset(preset);
       const res = await apiClient.uploadBatch(file, preset.code, classCode, preset);
       setActiveBatch(res.data);
       setSelectedCourseCode(res.data.course_code);
@@ -327,6 +350,13 @@ export const App: React.FC = () => {
         text: `Đã lưu quy tắc ${preset.code} và tính CLO thành công (${res.data.student_count} sinh viên).`,
       });
     } catch (err) {
+      if (err instanceof Qt06ApiError && err.errors.length > 0) {
+        setUploadValidationReport({
+          message: err.message,
+          errors: err.errors,
+          warnings: err.warnings,
+        });
+      }
       setBanner({
         skin: "danger",
         text: `Lưu quy tắc & nạp tệp thất bại: ${
@@ -387,10 +417,13 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleFinalize = async (batchId: number | string) => {
+  const handleFinalize = async (
+    batchId: number | string,
+    options?: { confirm_missing_scores?: boolean; missing_score_rule?: string }
+  ) => {
     setBusy(true);
     try {
-      await apiClient.finalizeBatch(batchId);
+      await apiClient.finalizeBatch(batchId, options);
       const detail = await apiClient.getBatchDetail(batchId);
       setActiveBatch(detail.data);
       const bRes = await apiClient.getBatches();
@@ -662,6 +695,8 @@ export const App: React.FC = () => {
                   batches={batches}
                   activeBatch={activeBatch}
                   busy={busy}
+                  uploadValidationReport={uploadValidationReport}
+                  onClearUploadValidation={() => setUploadValidationReport(null)}
                   onUploadFile={handleUploadFile}
                   onInferCourse={handleInferCourse}
                   onUploadWithPreset={handleUploadWithPreset}
@@ -673,6 +708,14 @@ export const App: React.FC = () => {
               {activeTabId === 3 && (
                 <AnalyticsTab
                   batch={activeBatch}
+                  coursePreset={
+                    activeBatch
+                      ? courses.find(
+                          (c) =>
+                            c.code.toUpperCase() === activeBatch.course_code.toUpperCase()
+                        ) ?? null
+                      : null
+                  }
                   aiInsights={aiInsights}
                   busy={busy}
                   exportingKind={exportingKind}

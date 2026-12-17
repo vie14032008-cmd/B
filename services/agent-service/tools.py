@@ -162,17 +162,33 @@ def verify_qt06_readiness(batch_id: int, db_path: Optional[Path] = None) -> dict
 
     decided_keys = {(d["student_id"], d["field_name"]) for d in batch["decisions"]}
     pending_reconciliations = []
+    missing_or_exempt_students = []
+    partial_reconciliation_count = 0
     for s in batch["students"]:
         if s["has_discrepancy"]:
             for fld in s["discrepancy_fields"]:
                 if (s["student_id"], fld) not in decided_keys:
                     pending_reconciliations.append(f"{s['student_id']} ({fld})")
+        if s.get("missing_fields"):
+            missing_or_exempt_students.append(
+                f"{s['student_id']} (Thiếu điểm: {', '.join(s['missing_fields'])})"
+            )
+        if s.get("exempt_fields"):
+            missing_or_exempt_students.append(
+                f"{s['student_id']} (Miễn (M): {', '.join(s['exempt_fields'])})"
+            )
+        if s.get("reconciliation_status") in ("partial_missing_total", "partial_missing_excel"):
+            partial_reconciliation_count += 1
 
     critical_anomalies = [a for a in batch["anomalies"] if a.get("severity") == "critical"]
     clos_failing = [
         k for k, v in batch["summary"].get("clos", {}).items() if v.get("conclusion") != "Đạt"
     ]
-    ready_to_finalize = len(batch["errors"]) == 0 and len(pending_reconciliations) == 0
+    ready_to_finalize = (
+        len(batch["errors"]) == 0
+        and len(pending_reconciliations) == 0
+        and len(missing_or_exempt_students) == 0
+    )
 
     return {
         "batch_id": batch_id,
@@ -181,6 +197,8 @@ def verify_qt06_readiness(batch_id: int, db_path: Optional[Path] = None) -> dict
         "ready_to_finalize": ready_to_finalize,
         "error_count": len(batch["errors"]),
         "pending_reconciliations": pending_reconciliations,
+        "missing_or_exempt_students": missing_or_exempt_students,
+        "partial_reconciliation_count": partial_reconciliation_count,
         "critical_anomalies": [a.get("message") for a in critical_anomalies],
         "clos_failing_70pct": clos_failing,
         "deliverables": [

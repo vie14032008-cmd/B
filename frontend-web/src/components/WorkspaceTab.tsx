@@ -36,6 +36,12 @@ import type {
   CoursePreset,
 } from "../types/qt06";
 
+export interface UploadValidationReport {
+  message: string;
+  errors: string[];
+  warnings?: string[];
+}
+
 interface WorkspaceTabProps {
   user: AuthUser;
   courses: CoursePreset[];
@@ -44,6 +50,8 @@ interface WorkspaceTabProps {
   batches: BatchListItemDTO[];
   activeBatch: BatchDetailDTO | null;
   busy: boolean;
+  uploadValidationReport?: UploadValidationReport | null;
+  onClearUploadValidation?: () => void;
   onUploadFile: (file: File, courseCode: string, classCode: string) => Promise<void>;
   onInferCourse: (
     file: File,
@@ -91,6 +99,8 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
   batches,
   activeBatch,
   busy,
+  uploadValidationReport = null,
+  onClearUploadValidation,
   onUploadFile,
   onInferCourse,
   onUploadWithPreset,
@@ -482,6 +492,38 @@ export const WorkspaceTab: React.FC<WorkspaceTabProps> = ({
               {uploadError && (
                 <SectionHelper skin="danger" size="small" fullWidth>
                   {uploadError}
+                </SectionHelper>
+              )}
+
+              {uploadValidationReport && (
+                <SectionHelper
+                  skin="danger"
+                  title={`Đã chặn tính điểm — ${uploadValidationReport.message}`}
+                  size="small"
+                  showCloseButton={Boolean(onClearUploadValidation)}
+                  onClose={onClearUploadValidation}
+                  fullWidth
+                >
+                  <Box direction="vertical" gap="SP1">
+                    {uploadValidationReport.errors.map((errItem, idx) => (
+                      <Text key={idx} size="small">
+                        • {errItem}
+                      </Text>
+                    ))}
+                    {(uploadValidationReport.warnings?.length ?? 0) > 0 && (
+                      <>
+                        <Divider />
+                        <Text size="tiny" weight="bold">
+                          Cảnh báo kèm theo ({uploadValidationReport.warnings?.length}):
+                        </Text>
+                        {uploadValidationReport.warnings?.slice(0, 6).map((w, idx) => (
+                          <Text key={idx} size="tiny">
+                            – {w}
+                          </Text>
+                        ))}
+                      </>
+                    )}
+                  </Box>
                 </SectionHelper>
               )}
 
